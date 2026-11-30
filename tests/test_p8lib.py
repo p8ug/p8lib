@@ -120,6 +120,21 @@ class TargetKeys(unittest.TestCase):
         with self.assertRaises(p8lib.P8Error):
             p8lib.target_keys("mymachine")
 
+    def test_agrees_with_p8c_target_list(self):
+        """Every target of p8p8 is known here, with the CPU p8p8 gives it."""
+        p8c = shutil.which("p8c")
+        if not p8c:
+            self.skipTest("p8c is not installed")
+        out = subprocess.run([p8c, "-target", "list"], capture_output=True, text=True)
+        rows = [line.split() for line in out.stdout.splitlines()[1:] if line.strip()]
+        if out.returncode != 0 or len(rows) < 10:
+            self.skipTest("this p8c has no -target list")
+        for target, cpu, *_ in rows:
+            with self.subTest(target=target):
+                self.assertTrue(p8lib.known_target(target), "not a known target")
+                expected = cpu if cpu in p8lib.CPU_FALLBACK else None
+                self.assertEqual(p8lib.cpu_of(target), expected)
+
     def test_every_target_has_a_known_cpu_or_none(self):
         for target in set(p8lib.PARENT) | set(p8lib.CPU):
             cpu = p8lib.cpu_of(target)

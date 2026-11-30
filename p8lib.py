@@ -3,6 +3,7 @@
 
 The design is in docs/DESIGN.md.  Standard library only.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,7 +29,7 @@ NAME_RE = re.compile(r"[a-z][a-z0-9_]*\Z")
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 GITHUB_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+\Z")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}\Z")
-TAG_RE = re.compile(r"(?!-)[!-?A-~]+\Z")        # printable, no @, not an option
+TAG_RE = re.compile(r"(?!-)[!-?A-~]+\Z")  # printable, no @, not an option
 
 # ---------------------------------------------------------------------------
 # Targets.  A target or family points at the family above it; the CPU is that
@@ -36,26 +37,62 @@ TAG_RE = re.compile(r"(?!-)[!-?A-~]+\Z")        # printable, no @, not an option
 # of p8p8 (targets/*/target.properties) and the official compiler's targets.
 
 PARENT = {
-    "coco2ram": "coco2", "coco2": "coco",
-    "coco3ram": "coco3", "coco3": "coco",
-    "dragon64": "dragon32", "dragon32": "dragon",
+    "coco2ram": "coco2",
+    "coco2": "coco",
+    "coco3ram": "coco3",
+    "coco3": "coco",
+    "dragon64": "dragon32",
+    "dragon32": "dragon",
     "trs80m4": "trs80",
-    "vic20plus3": "vic20", "vic20plus8": "vic20", "vic20plus24": "vic20",
-    "amiga500": "amiga", "amiga1200": "amiga",
-    "llvm16": "llvm", "llvm32": "llvm", "llvm64": "llvm",
+    "vic20plus3": "vic20",
+    "vic20plus8": "vic20",
+    "vic20plus24": "vic20",
+    "amiga500": "amiga",
+    "amiga1200": "amiga",
+    "dosexe": "dos",
+    "nesmmc1": "nes",
+    "prodos": "appleii",
+    "llvm16": "llvm",
+    "llvm32": "llvm",
+    "llvm64": "llvm",
 }
 
 CPU = {
-    "atari": "6502", "c128": "6502", "c64": "6502", "c64os": "6502",
-    "mc64": "6502", "pet32": "6502", "plus4": "6502", "sim6502": "6502",
+    "appleii": "65c02",
+    "atarist": "68000",
+    "dos": "8086",
+    "macplus": "68000",
+    "atari": "6502",
+    "c128": "6502",
+    "c64": "6502",
+    "c64os": "6502",
+    "mc64": "6502",
+    "nes": "6502",
+    "pet32": "6502",
+    "plus4": "6502",
+    "sim6502": "6502",
     "vic20": "6502",
-    "cx16": "65c02", "cx16os": "65c02", "f256": "65c02", "gametank": "65c02",
-    "rp6502": "65c02", "w65c816sxb": "65c02",
+    "cx16": "65c02",
+    "cx16os": "65c02",
+    "f256": "65c02",
+    "gametank": "65c02",
+    "rp6502": "65c02",
+    "w65c816sxb": "65c02",
     "mega65": "45gs02",
-    "coco": "6809", "dragon": "6809", "m6809": "6809", "sim6809": "6809",
-    "cpm": "z80", "trs80": "z80", "z80": "z80",
-    "amiga": "68000", "qemu68k": "68000",
-    "llvm": None, "virtual": None,
+    "snes": "65816",
+    "coco": "6809",
+    "dragon": "6809",
+    "m6809": "6809",
+    "sim6809": "6809",
+    "cpm": "z80",
+    "trs80": "z80",
+    "z80": "z80",
+    "amiga": "68000",
+    "amiga1200": "68020",
+    "genesis": "68000",
+    "qemu68k": "68020",
+    "llvm": None,
+    "virtual": None,
 }
 
 # A CPU runs the code of the ones it falls back to.
@@ -63,7 +100,12 @@ CPU_FALLBACK = {
     "65816": ["65c02", "6502"],
     "45gs02": ["65c02", "6502"],
     "65c02": ["6502"],
-    "6502": [], "z80": [], "6809": [], "68000": [],
+    "6502": [],
+    "z80": [],
+    "6809": [],
+    "68020": ["68000"],
+    "68000": [],
+    "8086": [],
 }
 
 # Modules of the compilers' own libraries.  A module of the same name in
@@ -79,7 +121,7 @@ ptplayer serial sorting sound sprites strings syslib test_stack textio timer
 trackdisk trs80 utility vera vera_gfx vera_palette vera_psg vera_sprites
 vera_text verafx wavfile
 """.split())
-BUILTIN_PREFIX = "shared_"      # shared_cbm_diskio, shared_sys_functions, ...
+BUILTIN_PREFIX = "shared_"  # shared_cbm_diskio, shared_sys_functions, ...
 
 
 class P8Error(Exception):
@@ -98,17 +140,20 @@ def cpu_of(name: str) -> str | None:
     return None
 
 
-def target_keys(target: str, as_name: str | None = None, cpu: str | None = None) -> list[str]:
+def target_keys(
+    target: str, as_name: str | None = None, cpu: str | None = None
+) -> list[str]:
     """The keys of [targets] to try for a target, in order."""
     name = target
     if name.endswith(".properties") or "/" in name or "\\" in name:
-        name = Path(name.replace("\\", "/")).stem      # a custom target file
+        name = Path(name.replace("\\", "/")).stem  # a custom target file
     base = as_name or name
     if not known_target(base):
         what = f"'{base}' (given with -as)" if as_name else f"'{base}'"
         raise P8Error(
             f"unknown target {what}.  Say which known target to treat it as with "
-            f"-as NAME.  Known: {' '.join(sorted(set(PARENT) | set(CPU)))}")
+            f"-as NAME.  Known: {' '.join(sorted(set(PARENT) | set(CPU)))}"
+        )
     keys = [name]
     walk = base
     while walk is not None:
@@ -117,7 +162,9 @@ def target_keys(target: str, as_name: str | None = None, cpu: str | None = None)
     if cpu:
         chosen = cpu.lower()
         if chosen not in CPU_FALLBACK:
-            raise P8Error(f"unknown CPU '{cpu}'.  Known: {' '.join(sorted(CPU_FALLBACK))}")
+            raise P8Error(
+                f"unknown CPU '{cpu}'.  Known: {' '.join(sorted(CPU_FALLBACK))}"
+            )
     else:
         chosen = cpu_of(base)
     if chosen:
@@ -130,12 +177,13 @@ def target_keys(target: str, as_name: str | None = None, cpu: str | None = None)
 # ---------------------------------------------------------------------------
 # Manifests
 
+
 @dataclass
 class Dep:
     name: str
-    kind: str                       # "git" or "path"
+    kind: str  # "git" or "path"
     url: str = ""
-    ref: dict = field(default_factory=dict)     # at most one of tag, branch, rev
+    ref: dict = field(default_factory=dict)  # at most one of tag, branch, rev
     path: str = ""
 
     def describe(self) -> str:
@@ -157,19 +205,32 @@ def norm_url(url: str) -> str:
 
 def parse_dep(name: str, value) -> Dep:
     if not NAME_RE.match(name):
-        raise P8Error(f"'{name}' is not a library name (lower case letters, digits and _)")
+        raise P8Error(
+            f"'{name}' is not a library name (lower case letters, digits and _)"
+        )
     if isinstance(value, str):
         repo, at, tag = value.partition("@")
         if not GITHUB_RE.match(repo) or (at and not TAG_RE.match(tag)):
-            raise P8Error(f"{name} = \"{value}\": expected \"owner/repo\" or \"owner/repo@tag\"")
-        return Dep(name, "git", url=f"https://github.com/{repo}", ref={"tag": tag} if at else {})
+            raise P8Error(
+                f'{name} = "{value}": expected "owner/repo" or "owner/repo@tag"'
+            )
+        return Dep(
+            name,
+            "git",
+            url=f"https://github.com/{repo}",
+            ref={"tag": tag} if at else {},
+        )
     if not isinstance(value, dict):
-        raise P8Error(f"{name}: expected \"owner/repo\" or a table")
+        raise P8Error(f'{name}: expected "owner/repo" or a table')
     unknown = set(value) - {"git", "path", "tag", "branch", "rev"}
     if unknown:
         raise P8Error(f"{name}: unknown key {sorted(unknown)[0]}")
     for key, item in value.items():
-        if not isinstance(item, str) or not item or any(c.isspace() or ord(c) < 32 for c in item):
+        if (
+            not isinstance(item, str)
+            or not item
+            or any(c.isspace() or ord(c) < 32 for c in item)
+        ):
             raise P8Error(f"{name}: {key} must be a string without spaces")
         if item.startswith("-"):
             raise P8Error(f"{name}: {key} may not start with '-'")
@@ -225,7 +286,9 @@ class Manifest:
 
     def merge_names(self) -> list[str]:
         """block.name for everything [merges] lists (after check_library)."""
-        return [f"{block}.{name}" for block, names in self.merges.items() for name in names]
+        return [
+            f"{block}.{name}" for block, names in self.merges.items() for name in names
+        ]
 
 
 def rel_problem(rel) -> str | None:
@@ -262,9 +325,12 @@ def own_name(name: str, package: str) -> bool:
 # What hides braces and names from a reader that is not a parser: inline
 # assembly, comments, strings and character literals.
 _OPAQUE = re.compile(
-    r"""(?s:\{\{.*?\}\})|(?s:/\*.*?\*/)|;[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""")
+    r"""(?s:\{\{.*?\}\})|(?s:/\*.*?\*/)|;[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+)
 _BLOCK_HEADER = re.compile(r"([A-Za-z_]\w*)[ \t]*(?:\$[0-9A-Fa-f]+|%[01]+|\d+)?\s*\Z")
-_SUB = re.compile(r"\b(?:asmsub|sub)\s+([A-Za-z_]\w*)\s*\(|\bextsub\b[^\n=]*=\s*([A-Za-z_]\w*)\s*\(")
+_SUB = re.compile(
+    r"\b(?:asmsub|sub)\s+([A-Za-z_]\w*)\s*\(|\bextsub\b[^\n=]*=\s*([A-Za-z_]\w*)\s*\("
+)
 _MERGE = re.compile(r"^[ \t]*%option\b[^\n]*\bmerge\b", re.M)
 
 
@@ -285,7 +351,11 @@ def scan_blocks(text: str) -> list[Block]:
     for at, char in enumerate(text):
         if char == "{":
             if depth == 0:
-                lines = [l for l in text[start:at].splitlines() if not l.lstrip().startswith("%")]
+                lines = [
+                    l
+                    for l in text[start:at].splitlines()
+                    if not l.lstrip().startswith("%")
+                ]
                 header = _BLOCK_HEADER.search("\n".join(lines))
                 body = []
             depth += 1
@@ -295,7 +365,9 @@ def scan_blocks(text: str) -> list[Block]:
                 if header:
                     inside = "".join(body)
                     subs = [a or b for a, b in _SUB.findall(inside)]
-                    blocks.append(Block(header.group(1), bool(_MERGE.search(inside)), subs))
+                    blocks.append(
+                        Block(header.group(1), bool(_MERGE.search(inside)), subs)
+                    )
                 header, start = None, at + 1
         elif depth == 1:
             body.append(char)
@@ -315,13 +387,20 @@ def block_problems(source: Path, shown: str, name: str, merges: dict) -> list[st
         if own_name(block.name, name):
             continue
         if not block.merge:
-            problems.append(f"{shown}: block '{block.name}': a block of '{name}' is named {name} or {name}_...")
+            problems.append(
+                f"{shown}: block '{block.name}': a block of '{name}' is named {name} or {name}_..."
+            )
         elif block.name not in merges:
-            problems.append(f"{shown}: merges into the block '{block.name}', which [merges] does not list")
+            problems.append(
+                f"{shown}: merges into the block '{block.name}', which [merges] does not list"
+            )
         else:
             listed = merges[block.name] if isinstance(merges[block.name], list) else []
-            problems += [f"{shown}: defines {block.name}.{sub}, which [merges] does not list"
-                         for sub in block.subs if sub not in listed]
+            problems += [
+                f"{shown}: defines {block.name}.{sub}, which [merges] does not list"
+                for sub in block.subs
+                if sub not in listed
+            ]
     return problems
 
 
@@ -332,9 +411,13 @@ def check_library(manifest: Manifest, published: bool = False) -> list[str]:
     problems = []
     name = manifest.name
     if not isinstance(name, str) or not NAME_RE.match(name):
-        return [f"[package] name is missing or not a name (lower case letters, digits and _)"]
+        return [
+            f"[package] name is missing or not a name (lower case letters, digits and _)"
+        ]
     if name in BUILTIN_MODULES or name.startswith(BUILTIN_PREFIX):
-        problems.append(f"the name '{name}' is that of a module in a compiler's library")
+        problems.append(
+            f"the name '{name}' is that of a module in a compiler's library"
+        )
 
     dirs = []
     try:
@@ -357,31 +440,44 @@ def check_library(manifest: Manifest, published: bool = False) -> list[str]:
         for source in sorted(directory.glob("*.p8")):
             shown = source.relative_to(manifest.dir.resolve()).as_posix()
             if not own_name(source.stem, name):
-                problems.append(f"{shown}: a file of '{name}' is named {name}.p8 or {name}_....p8")
+                problems.append(
+                    f"{shown}: a file of '{name}' is named {name}.p8 or {name}_....p8"
+                )
             elif source.stem in BUILTIN_MODULES:
-                problems.append(f"{shown}: '{source.stem}' is a module in a compiler's library")
+                problems.append(
+                    f"{shown}: '{source.stem}' is a module in a compiler's library"
+                )
             problems += block_problems(source, shown, name, manifest.merges)
 
     for block, names in manifest.merges.items():
         if not IDENT_RE.match(block):
             problems.append(f"[merges] '{block}' is not a block name")
         elif own_name(block, name):
-            problems.append(f"[merges] '{block}' is the library's own block; list only blocks of others")
-        if not isinstance(names, list) or not all(isinstance(n, str) and IDENT_RE.match(n) for n in names):
+            problems.append(
+                f"[merges] '{block}' is the library's own block; list only blocks of others"
+            )
+        if not isinstance(names, list) or not all(
+            isinstance(n, str) and IDENT_RE.match(n) for n in names
+        ):
             problems.append(f"[merges] {block} must be a list of names")
             manifest.merges[block] = []
 
     if published:
         for dep in manifest.deps:
             if dep.kind == "path":
-                problems.append(f"[dependencies] {dep.name}: a path works only on this machine")
+                problems.append(
+                    f"[dependencies] {dep.name}: a path works only on this machine"
+                )
             elif not dep.url.startswith("https://"):
-                problems.append(f"[dependencies] {dep.name}: only https:// URLs are taken from a library")
+                problems.append(
+                    f"[dependencies] {dep.name}: only https:// URLs are taken from a library"
+                )
     return problems
 
 
 # ---------------------------------------------------------------------------
 # The store and git
+
 
 def store_dir() -> Path:
     override = os.environ.get("P8LIB_HOME")
@@ -403,11 +499,15 @@ def clone_dir(url: str, commit: str) -> Path:
 
 def git(*args, check: bool = True) -> subprocess.CompletedProcess:
     try:
-        result = subprocess.run(["git", *map(str, args)], capture_output=True, text=True)
+        result = subprocess.run(
+            ["git", *map(str, args)], capture_output=True, text=True
+        )
     except FileNotFoundError:
         raise P8Error("git is not installed or not on the PATH") from None
     if check and result.returncode:
-        raise P8Error(f"git {args[0] if args[0] != '-C' else args[2]} failed: {result.stderr.strip()}")
+        raise P8Error(
+            f"git {args[0] if args[0] != '-C' else args[2]} failed: {result.stderr.strip()}"
+        )
     return result
 
 
@@ -419,12 +519,16 @@ def remote_commit(dep: Dep) -> str:
         tag = dep.ref["tag"]
         patterns, what = [f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"], f"tag '{tag}'"
     elif "branch" in dep.ref:
-        patterns, what = [f"refs/heads/{dep.ref['branch']}"], f"branch '{dep.ref['branch']}'"
+        patterns, what = [
+            f"refs/heads/{dep.ref['branch']}"
+        ], f"branch '{dep.ref['branch']}'"
     else:
         patterns, what = ["HEAD"], "default branch"
     output = git("ls-remote", "--", dep.url, *patterns).stdout
-    found = dict(reversed(line.split("\t", 1)) for line in output.splitlines() if "\t" in line)
-    for pattern in reversed(patterns):          # the commit a tag points at, before the tag
+    found = dict(
+        reversed(line.split("\t", 1)) for line in output.splitlines() if "\t" in line
+    )
+    for pattern in reversed(patterns):  # the commit a tag points at, before the tag
         if COMMIT_RE.match(found.get(pattern, "")):
             return found[pattern]
     raise P8Error(f"no {what} in {dep.url}")
@@ -437,14 +541,44 @@ def fetch(url: str, commit: str, dest: Path) -> None:
     tmp = Path(tempfile.mkdtemp(prefix=".tmp-", dir=dest.parent))
     try:
         git("init", "-q", tmp)
-        shallow = git("-C", tmp, "fetch", "-q", "--depth", "1", "--no-tags", "--", url, commit, check=False)
-        if shallow.returncode:                  # a server that gives no single commit
-            git("-C", tmp, "fetch", "-q", "--tags", "--", url, "+refs/heads/*:refs/remotes/origin/*")
-        git("-C", tmp, "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", commit)
+        shallow = git(
+            "-C",
+            tmp,
+            "fetch",
+            "-q",
+            "--depth",
+            "1",
+            "--no-tags",
+            "--",
+            url,
+            commit,
+            check=False,
+        )
+        if shallow.returncode:  # a server that gives no single commit
+            git(
+                "-C",
+                tmp,
+                "fetch",
+                "-q",
+                "--tags",
+                "--",
+                url,
+                "+refs/heads/*:refs/remotes/origin/*",
+            )
+        git(
+            "-C",
+            tmp,
+            "-c",
+            "advice.detachedHead=false",
+            "checkout",
+            "-q",
+            "--detach",
+            commit,
+        )
         try:
             tmp.rename(dest)
         except OSError:
-            if not dest.is_dir():               # else: another p8lib got there first
+            if not dest.is_dir():  # else: another p8lib got there first
                 raise
     finally:
         if tmp.exists():
@@ -454,14 +588,15 @@ def fetch(url: str, commit: str, dest: Path) -> None:
 # ---------------------------------------------------------------------------
 # Resolving a program's libraries
 
+
 @dataclass
 class Lib:
     name: str
     dir: Path
     manifest: Manifest
     dep: Dep
-    commit: str | None              # None for a path
-    wanted_by: list = field(default_factory=list)   # (who, Dep)
+    commit: str | None  # None for a path
+    wanted_by: list = field(default_factory=list)  # (who, Dep)
 
 
 EVERYTHING = object()
@@ -489,16 +624,25 @@ def read_lock(path: Path) -> dict:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, KeyError, TypeError) as error:
-        raise P8Error(f"{path}: not a lock file ({error}); remove it and run \"p8lib install\"") from None
+        raise P8Error(
+            f'{path}: not a lock file ({error}); remove it and run "p8lib install"'
+        ) from None
 
 
 def write_lock(path: Path, libs: dict[str, Lib]) -> None:
     libraries = {
         lib.name: {"git": lib.dep.url, "requested": lib.dep.ref, "commit": lib.commit}
-        for lib in libs.values() if lib.commit}
+        for lib in libs.values()
+        if lib.commit
+    }
     if not libraries and not path.exists():
         return
-    text = json.dumps({"version": LOCK_VERSION, "libraries": libraries}, indent=2, sort_keys=True) + "\n"
+    text = (
+        json.dumps(
+            {"version": LOCK_VERSION, "libraries": libraries}, indent=2, sort_keys=True
+        )
+        + "\n"
+    )
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return
     path.write_text(text, encoding="utf-8")
@@ -515,15 +659,20 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
     def commit_for(dep: Dep) -> str:
         entry = lock.get(dep.name)
         stale = relock is EVERYTHING or (relock and dep.name in relock)
-        if (isinstance(entry, dict) and not stale
-                and norm_url(str(entry.get("git"))) == norm_url(dep.url)
-                and entry.get("requested") == dep.ref
-                and COMMIT_RE.match(str(entry.get("commit")))):
+        if (
+            isinstance(entry, dict)
+            and not stale
+            and norm_url(str(entry.get("git"))) == norm_url(dep.url)
+            and entry.get("requested") == dep.ref
+            and COMMIT_RE.match(str(entry.get("commit")))
+        ):
             return entry["commit"]
         if "rev" in dep.ref:
             return dep.ref["rev"]
         if not online:
-            raise P8Error(f"'{dep.name}' is not in {LOCK} as {root.path.name} wants it; {advice}")
+            raise P8Error(
+                f"'{dep.name}' is not in {LOCK} as {root.path.name} wants it; {advice}"
+            )
         return remote_commit(dep)
 
     libs: dict[str, Lib] = {}
@@ -535,18 +684,25 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
         if have:
             have.wanted_by.append((who, dep))
             if have.dep.kind == "path":
-                continue                        # the program's path stands for every request
+                continue  # the program's path stands for every request
             same = dep.kind == "git" and norm_url(dep.url) == norm_url(have.dep.url)
             if same and online:
                 same = commit_for(dep) == have.commit
             if not same:
-                lines = [f"  {by} wants {wanted.describe()}" for by, wanted in have.wanted_by]
-                raise P8Error(f"'{dep.name}' is wanted in two ways that do not agree:\n" + "\n".join(lines))
+                lines = [
+                    f"  {by} wants {wanted.describe()}" for by, wanted in have.wanted_by
+                ]
+                raise P8Error(
+                    f"'{dep.name}' is wanted in two ways that do not agree:\n"
+                    + "\n".join(lines)
+                )
             continue
 
         if dep.kind == "path":
             if not from_program:
-                raise P8Error(f"{who} wants '{dep.name}' from a path; only the program's own {MANIFEST} may")
+                raise P8Error(
+                    f"{who} wants '{dep.name}' from a path; only the program's own {MANIFEST} may"
+                )
             directory = (root.dir / dep.path).resolve()
             if not directory.is_dir():
                 raise P8Error(f"'{dep.name}': {directory} is not a directory")
@@ -555,13 +711,17 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
             if not from_program and not dep.url.startswith("https://"):
                 raise P8Error(
                     f"{who} wants '{dep.name}' from {dep.url}.  Only https:// URLs are taken from a "
-                    f"library; list '{dep.name}' with this URL in the program's {MANIFEST} to allow it")
+                    f"library; list '{dep.name}' with this URL in the program's {MANIFEST} to allow it"
+                )
             commit = commit_for(dep)
             directory = clone_dir(dep.url, commit)
             if not directory.is_dir():
                 if not online:
                     raise P8Error(f"'{dep.name}' is not installed; {advice}")
-                print(f"p8lib: fetching {dep.name} ({dep.url} at {commit[:10]})", file=sys.stderr)
+                print(
+                    f"p8lib: fetching {dep.name} ({dep.url} at {commit[:10]})",
+                    file=sys.stderr,
+                )
                 fetch(dep.url, commit, directory)
 
         if not (directory / MANIFEST).is_file():
@@ -570,10 +730,14 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
         if manifest.name != dep.name:
             raise P8Error(
                 f"{who} lists '{dep.name}', and the library at {dep.describe()} calls itself "
-                f"'{manifest.name}'.  The key is the library's name")
+                f"'{manifest.name}'.  The key is the library's name"
+            )
         problems = check_library(manifest)
         if problems:
-            raise P8Error(f"'{dep.name}' ({dep.describe()}) cannot be used:\n" + "\n".join(f"  {p}" for p in problems))
+            raise P8Error(
+                f"'{dep.name}' ({dep.describe()}) cannot be used:\n"
+                + "\n".join(f"  {p}" for p in problems)
+            )
         libs[dep.name] = Lib(dep.name, directory, manifest, dep, commit, [(who, dep)])
         queue.extend((sub, f"'{dep.name}'") for sub in manifest.deps)
 
@@ -583,7 +747,8 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
             if item in merged:
                 raise P8Error(
                     f"'{merged[item]}' and '{lib.name}' both define {item}.  The compiler would take "
-                    f"the one imported last; drop one of the two libraries")
+                    f"the one imported last; drop one of the two libraries"
+                )
             merged[item] = lib.name
     return libs
 
@@ -597,10 +762,14 @@ def dirs_for(lib: Lib, keys: list[str], target: str) -> list[Path]:
                 if rels is False:
                     raise P8Error(f"'{lib.name}' is not for {key} (target {target})")
                 if not isinstance(rels, list):
-                    raise P8Error(f"'{lib.name}': [targets] {key} must be a list of directories or false")
+                    raise P8Error(
+                        f"'{lib.name}': [targets] {key} must be a list of directories or false"
+                    )
                 break
         else:
-            raise P8Error(f"'{lib.name}' has nothing for target {target} (tried: {', '.join(keys)})")
+            raise P8Error(
+                f"'{lib.name}' has nothing for target {target} (tried: {', '.join(keys)})"
+            )
     try:
         return [contained(lib.dir, rel) for rel in ("src", *rels)]
     except P8Error as error:
@@ -609,6 +778,7 @@ def dirs_for(lib: Lib, keys: list[str], target: str) -> list[Path]:
 
 # ---------------------------------------------------------------------------
 # Commands
+
 
 def load(args) -> tuple[Manifest, Path, dict]:
     manifest = Manifest(find_manifest(args.manifest))
@@ -632,7 +802,9 @@ def dependency_line(name: str, spec: str, ref: dict) -> tuple[str, Dep]:
         if "://" not in url:
             raise P8Error(f"'{spec}' is not owner/repo and not a URL")
         value = {"git": url, **ref}
-        written = "{ " + ", ".join(f"{k} = {json.dumps(v)}" for k, v in value.items()) + " }"
+        written = (
+            "{ " + ", ".join(f"{k} = {json.dumps(v)}" for k, v in value.items()) + " }"
+        )
     return f"{name} = {written}", parse_dep(name, value)
 
 
@@ -640,15 +812,25 @@ def with_dependency(text: str, line: str) -> str:
     """The text of a manifest with one more line in [dependencies]."""
     lines = text.splitlines()
     header = re.compile(r"\s*\[")
-    start = next((i for i, l in enumerate(lines) if re.fullmatch(r"\s*\[dependencies\]\s*(#.*)?", l)), None)
+    start = next(
+        (
+            i
+            for i, l in enumerate(lines)
+            if re.fullmatch(r"\s*\[dependencies\]\s*(#.*)?", l)
+        ),
+        None,
+    )
     if start is None:
         if lines and lines[-1].strip():
             lines.append("")
         lines += ["[dependencies]", line]
     else:
-        end = next((i for i in range(start + 1, len(lines)) if header.match(lines[i])), len(lines))
+        end = next(
+            (i for i in range(start + 1, len(lines)) if header.match(lines[i])),
+            len(lines),
+        )
         while end > start + 1 and not lines[end - 1].strip():
-            end -= 1                            # before the blank lines that close the table
+            end -= 1  # before the blank lines that close the table
         lines.insert(end, line)
     return "\n".join(lines) + "\n"
 
@@ -672,12 +854,18 @@ def add_dependency(args) -> tuple[Manifest, str]:
         print(f"p8lib: fetching {probe.url} at {commit[:10]}", file=sys.stderr)
         fetch(probe.url, commit, directory)
     if not (directory / MANIFEST).is_file():
-        raise P8Error(f"there is no {MANIFEST} in {probe.describe()}; it is not a p8lib library (yet)")
+        raise P8Error(
+            f"there is no {MANIFEST} in {probe.describe()}; it is not a p8lib library (yet)"
+        )
     name = Manifest(directory / MANIFEST).name
     if not isinstance(name, str) or not NAME_RE.match(name):
-        raise P8Error(f"the {MANIFEST} in {probe.describe()} has no usable [package] name")
+        raise P8Error(
+            f"the {MANIFEST} in {probe.describe()} has no usable [package] name"
+        )
     if any(dep.name == name for dep in before.deps):
-        raise P8Error(f"'{name}' is in {path} already; edit it there, or run \"p8lib update {name}\"")
+        raise P8Error(
+            f"'{name}' is in {path} already; edit it there, or run \"p8lib update {name}\""
+        )
 
     line, dep = dependency_line(name, args.library, ref)
     new_text = with_dependency(text, line)
@@ -685,8 +873,12 @@ def add_dependency(args) -> tuple[Manifest, str]:
         after = Manifest(path, new_text)
     except P8Error:
         after = None
-    if after is None or after.deps != before.deps + [dep]:      # a manifest this cannot add a line to
-        raise P8Error(f"cannot add to [dependencies] of {path}; add this line by hand:\n  {line}")
+    if after is None or after.deps != before.deps + [
+        dep
+    ]:  # a manifest this cannot add a line to
+        raise P8Error(
+            f"cannot add to [dependencies] of {path}; add this line by hand:\n  {line}"
+        )
     print(f"p8lib: {path.name}: {line}", file=sys.stderr)
     return after, new_text
 
@@ -694,7 +886,9 @@ def add_dependency(args) -> tuple[Manifest, str]:
 def cmd_install(args) -> None:
     if not args.library:
         if args.tag or args.branch or args.rev:
-            raise P8Error("-tag, -branch and -rev go with a library: p8lib install owner/repo -tag v1.0")
+            raise P8Error(
+                "-tag, -branch and -rev go with a library: p8lib install owner/repo -tag v1.0"
+            )
         manifest, lock_path, lock = load(args)
         new_text = None
     else:
@@ -702,10 +896,13 @@ def cmd_install(args) -> None:
         lock_path = manifest.dir / LOCK
         lock = read_lock(lock_path)
     libs = resolve(manifest, lock, online=True)
-    if new_text is not None:                    # only now: the program still builds if this failed
+    if new_text is not None:  # only now: the program still builds if this failed
         manifest.path.write_text(new_text, encoding="utf-8")
     write_lock(lock_path, libs)
-    print(f"p8lib: {len(libs)} librar{'y' if len(libs) == 1 else 'ies'} ready", file=sys.stderr)
+    print(
+        f"p8lib: {len(libs)} librar{'y' if len(libs) == 1 else 'ies'} ready",
+        file=sys.stderr,
+    )
 
 
 def prog8_of(manifest: Manifest) -> str:
@@ -717,7 +914,9 @@ def prog8_of(manifest: Manifest) -> str:
 def prog8_of_clone(entry: dict) -> str:
     """The same for the commit a lock entry names, when its clone is in the store."""
     try:
-        return prog8_of(Manifest(clone_dir(str(entry["git"]), str(entry["commit"])) / MANIFEST))
+        return prog8_of(
+            Manifest(clone_dir(str(entry["git"]), str(entry["commit"])) / MANIFEST)
+        )
     except (KeyError, P8Error):
         return ""
 
@@ -733,23 +932,34 @@ def cmd_update(args) -> None:
         entry = lock.get(lib.name, {})
         before = entry.get("commit")
         if lib.commit and before != lib.commit:
-            print(f"p8lib: {lib.name} {(before or 'new')[:10]} -> {lib.commit[:10]}", file=sys.stderr)
+            print(
+                f"p8lib: {lib.name} {(before or 'new')[:10]} -> {lib.commit[:10]}",
+                file=sys.stderr,
+            )
             was, now = prog8_of_clone(entry), prog8_of(lib.manifest)
             if was != now and (was or now):
-                print(f"p8lib: {lib.name} was written for Prog8 {was or '(not said)'}, "
-                      f"and is now for Prog8 {now or '(not said)'}", file=sys.stderr)
+                print(
+                    f"p8lib: {lib.name} was written for Prog8 {was or '(not said)'}, "
+                    f"and is now for Prog8 {now or '(not said)'}",
+                    file=sys.stderr,
+                )
 
 
 def cmd_list(args) -> None:
     manifest, _, lock = load(args)
     libs = resolve(manifest, lock, online=False)
     width = max((len(name) for name in libs), default=0)
-    versions = {name: f"prog8 {prog8_of(lib.manifest)}" if prog8_of(lib.manifest) else "" for name, lib in libs.items()}
+    versions = {
+        name: f"prog8 {prog8_of(lib.manifest)}" if prog8_of(lib.manifest) else ""
+        for name, lib in libs.items()
+    }
     vwidth = max((len(v) for v in versions.values()), default=0)
     for lib in libs.values():
         where = lib.commit[:10] if lib.commit else "path"
-        print(f"{lib.name.ljust(width)}  {where.ljust(10)}  {versions[lib.name].ljust(vwidth)}  "
-              f"{lib.manifest.package.get('description', '')}".rstrip())
+        print(
+            f"{lib.name.ljust(width)}  {where.ljust(10)}  {versions[lib.name].ljust(vwidth)}  "
+            f"{lib.manifest.package.get('description', '')}".rstrip()
+        )
         if lib.manifest.merge_names():
             print(f"{''.ljust(width)}  merges: {', '.join(lib.manifest.merge_names())}")
 
@@ -759,9 +969,14 @@ def cmd_srcdirs(args) -> None:
     keys = target_keys(args.target, args.as_name, args.cpu)
     libs = resolve(manifest, lock, online=False)
     dirs: list[Path] = []
-    if args.own:                                # the project's own src/ and target directories
-        own = Lib(manifest.name if isinstance(manifest.name, str) else "this project",
-                  manifest.dir, manifest, None, None)
+    if args.own:  # the project's own src/ and target directories
+        own = Lib(
+            manifest.name if isinstance(manifest.name, str) else "this project",
+            manifest.dir,
+            manifest,
+            None,
+            None,
+        )
         dirs.extend(dirs_for(own, keys, args.target))
     for lib in libs.values():
         dirs.extend(dirs_for(lib, keys, args.target))
@@ -769,12 +984,15 @@ def cmd_srcdirs(args) -> None:
     modules: dict[str, Path] = {}
     for directory in dirs:
         if os.pathsep in str(directory):
-            raise P8Error(f"{directory} has a '{os.pathsep}' in it and cannot be in -srcdirs")
+            raise P8Error(
+                f"{directory} has a '{os.pathsep}' in it and cannot be in -srcdirs"
+            )
         for source in sorted(directory.glob("*.p8")):
             if source.stem in modules:
                 raise P8Error(
                     f"the module '{source.stem}' is there twice, and the compiler would take the "
-                    f"first without a message:\n  {modules[source.stem]}\n  {source}")
+                    f"first without a message:\n  {modules[source.stem]}\n  {source}"
+                )
             modules[source.stem] = source
     print(os.pathsep.join(map(str, dirs)))
 
@@ -782,12 +1000,17 @@ def cmd_srcdirs(args) -> None:
 def cmd_check(args) -> None:
     manifest = Manifest(find_manifest(args.manifest))
     if not manifest.package:
-        raise P8Error(f"{manifest.path} has no [package]; \"p8lib check\" is for a library")
+        raise P8Error(
+            f'{manifest.path} has no [package]; "p8lib check" is for a library'
+        )
     problems = check_library(manifest, published=True)
     known_keys = set(PARENT) | set(CPU) | set(CPU_FALLBACK) | {"default"}
     for key in manifest.targets:
         if key not in known_keys:
-            print(f"p8lib: note: [targets] {key} is not a target, family or CPU that p8lib knows", file=sys.stderr)
+            print(
+                f"p8lib: note: [targets] {key} is not a target, family or CPU that p8lib knows",
+                file=sys.stderr,
+            )
     if problems:
         raise P8Error(f"{manifest.path}:\n" + "\n".join(f"  {p}" for p in problems))
     print(f"p8lib: '{manifest.name}' follows the rules", file=sys.stderr)
@@ -802,7 +1025,9 @@ def guess_name(directory: Path) -> str:
     name = re.sub(r"^(prog8|p8)[-_]?(?=.)", "", directory.name.lower())
     name = re.sub(r"[^a-z0-9_]", "_", name)
     if not NAME_RE.match(name):
-        raise P8Error("cannot make a name from this directory; give one: p8lib init NAME")
+        raise P8Error(
+            "cannot make a name from this directory; give one: p8lib init NAME"
+        )
     return name
 
 
@@ -813,7 +1038,9 @@ def cmd_init(args) -> None:
         raise P8Error(f"there is a {MANIFEST} here already")
     name = args.name or guess_name(directory)
     if not NAME_RE.match(name):
-        raise P8Error(f"'{name}' is not a library name (lower case letters, digits and _)")
+        raise P8Error(
+            f"'{name}' is not a library name (lower case letters, digits and _)"
+        )
     lines = [
         "[package]",
         f'name = "{name}"',
@@ -822,12 +1049,20 @@ def cmd_init(args) -> None:
         '# prog8 = "12"            # the oldest version of the language this is written for',
     ]
     src = directory / "src"
-    targets = sorted(d.name for d in src.iterdir() if d.is_dir() and any(d.glob("*.p8"))) if src.is_dir() else []
+    targets = (
+        sorted(d.name for d in src.iterdir() if d.is_dir() and any(d.glob("*.p8")))
+        if src.is_dir()
+        else []
+    )
     if targets:
         width = max(len(t) for t in targets)
         lines += ["", "[targets]"]
         for target in targets:
-            key = target if re.fullmatch(r"[A-Za-z0-9_-]+", target) else json.dumps(target)
+            key = (
+                target
+                if re.fullmatch(r"[A-Za-z0-9_-]+", target)
+                else json.dumps(target)
+            )
             lines.append(f'{key.ljust(width)} = ["src/{target}"]')
     lines += ["", "[dependencies]"]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -835,46 +1070,107 @@ def cmd_init(args) -> None:
 
     todo = check_library(Manifest(path), published=True)
     known_keys = set(PARENT) | set(CPU) | set(CPU_FALLBACK) | {"default"}
-    todo += [f"[targets] {t} is not a target, family or CPU that p8lib knows" for t in targets if t not in known_keys]
+    todo += [
+        f"[targets] {t} is not a target, family or CPU that p8lib knows"
+        for t in targets
+        if t not in known_keys
+    ]
     todo += ["fill in description and license"]
     if targets:
-        todo.append('other targets are refused; add default = [] if src/ alone is enough for them')
-    print("p8lib: to do, then run \"p8lib check\":\n" + "\n".join(f"  {t}" for t in todo), file=sys.stderr)
+        todo.append(
+            "other targets are refused; add default = [] if src/ alone is enough for them"
+        )
+    print(
+        'p8lib: to do, then run "p8lib check":\n' + "\n".join(f"  {t}" for t in todo),
+        file=sys.stderr,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="p8lib", description="Prog8 library manager", allow_abbrev=False)
-    parser.add_argument("-version", "--version", action="version", version=f"p8lib {__version__}")
+    parser = argparse.ArgumentParser(
+        prog="p8lib", description="Prog8 library manager", allow_abbrev=False
+    )
+    parser.add_argument(
+        "-version", "--version", action="version", version=f"p8lib {__version__}"
+    )
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     def command(name, function, text):
         sub = commands.add_parser(name, help=text, description=text, allow_abbrev=False)
-        sub.add_argument("-manifest", "--manifest", metavar="PATH",
-                         help=f"the {MANIFEST} to use, or its directory (default: found from the current directory up)")
+        sub.add_argument(
+            "-manifest",
+            "--manifest",
+            metavar="PATH",
+            help=f"the {MANIFEST} to use, or its directory (default: found from the current directory up)",
+        )
         sub.set_defaults(function=function)
         return sub
 
-    install = command("install", cmd_install,
-                      f"fetch the libraries of {MANIFEST} and bring {LOCK} up to date; "
-                      f"with a library, add it to {MANIFEST} first")
-    install.add_argument("library", nargs="?", metavar="owner/repo",
-                         help=f"a library to add to {MANIFEST}: a GitHub repository or a git URL")
+    install = command(
+        "install",
+        cmd_install,
+        f"fetch the libraries of {MANIFEST} and bring {LOCK} up to date; "
+        f"with a library, add it to {MANIFEST} first",
+    )
+    install.add_argument(
+        "library",
+        nargs="?",
+        metavar="owner/repo",
+        help=f"a library to add to {MANIFEST}: a GitHub repository or a git URL",
+    )
     for ref in ("tag", "branch", "rev"):
-        install.add_argument(f"-{ref}", f"--{ref}", metavar=ref.upper(), help=f"the {ref} of the library to add")
-    update = command("update", cmd_update, "move the lock to the newest commits the manifest allows")
+        install.add_argument(
+            f"-{ref}",
+            f"--{ref}",
+            metavar=ref.upper(),
+            help=f"the {ref} of the library to add",
+        )
+    update = command(
+        "update", cmd_update, "move the lock to the newest commits the manifest allows"
+    )
     update.add_argument("names", nargs="*", metavar="name", help="only these libraries")
     command("list", cmd_list, "list the libraries of the project")
-    srcdirs = command("srcdirs", cmd_srcdirs, "print the directories for the compiler's -srcdirs")
-    srcdirs.add_argument("-target", "--target", required=True, metavar="NAME", help="the compiler's target")
-    srcdirs.add_argument("-as", "--as", dest="as_name", metavar="NAME",
-                         help="the known target to treat an unknown one as")
-    srcdirs.add_argument("-cpu", "--cpu", metavar="NAME", help="the CPU, when it is not the target's usual one")
-    srcdirs.add_argument("-own", "--own", action="store_true",
-                         help="first the project's own src/ and what its [targets] adds for the target")
-    command("check", cmd_check, "check the library in the current directory against the rules")
+    srcdirs = command(
+        "srcdirs", cmd_srcdirs, "print the directories for the compiler's -srcdirs"
+    )
+    srcdirs.add_argument(
+        "-target",
+        "--target",
+        required=True,
+        metavar="NAME",
+        help="the compiler's target",
+    )
+    srcdirs.add_argument(
+        "-as",
+        "--as",
+        dest="as_name",
+        metavar="NAME",
+        help="the known target to treat an unknown one as",
+    )
+    srcdirs.add_argument(
+        "-cpu",
+        "--cpu",
+        metavar="NAME",
+        help="the CPU, when it is not the target's usual one",
+    )
+    srcdirs.add_argument(
+        "-own",
+        "--own",
+        action="store_true",
+        help="first the project's own src/ and what its [targets] adds for the target",
+    )
+    command(
+        "check",
+        cmd_check,
+        "check the library in the current directory against the rules",
+    )
     text = f"write a first {MANIFEST} for the library in the current directory"
     init = commands.add_parser("init", help=text, description=text, allow_abbrev=False)
-    init.add_argument("name", nargs="?", help="the library's name (default: from src/ or the directory)")
+    init.add_argument(
+        "name",
+        nargs="?",
+        help="the library's name (default: from src/ or the directory)",
+    )
     init.set_defaults(function=cmd_init)
     return parser
 

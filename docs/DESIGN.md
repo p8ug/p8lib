@@ -349,7 +349,8 @@ A CPU falls back to one whose code it runs:
 | `65816` | `65c02`, `6502` |
 | `45gs02` | `65c02`, `6502` |
 | `65c02` | `6502` |
-| `6502`, `z80`, `6809`, `68000` | nothing |
+| `68020` | `68000` |
+| `6502`, `z80`, `6809`, `68000`, `8086` | nothing |
 
 The fallback is right for code that keeps to the documented instructions
 and wrong for some that does not.  A 65C02 does not have the undocumented
