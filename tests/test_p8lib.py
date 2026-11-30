@@ -6,6 +6,7 @@ Nothing here uses the network: git repositories are local directories, and
 the store is a temporary directory (P8LIB_HOME).  The tests at the end run
 whichever Prog8 compilers are on the PATH.
 """
+
 import json
 import os
 import shutil
@@ -19,8 +20,17 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import p8lib  # noqa: E402
 
-GIT = ["git", "-c", "user.name=p8lib test", "-c", "user.email=test@example.invalid",
-       "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+GIT = [
+    "git",
+    "-c",
+    "user.name=p8lib test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "tag.gpgsign=false",
+]
 
 
 class Case(unittest.TestCase):
@@ -35,8 +45,13 @@ class Case(unittest.TestCase):
 
     def run_p8lib(self, *args, cwd=None):
         env = dict(os.environ, P8LIB_HOME=str(self.store))
-        return subprocess.run([sys.executable, str(REPO / "p8lib.py"), *args],
-                              cwd=cwd or self.prog, env=env, capture_output=True, text=True)
+        return subprocess.run(
+            [sys.executable, str(REPO / "p8lib.py"), *args],
+            cwd=cwd or self.prog,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
 
     def ok(self, *args, **kwargs):
         result = self.run_p8lib(*args, **kwargs)
@@ -46,7 +61,9 @@ class Case(unittest.TestCase):
     def fails(self, *args, expect, **kwargs):
         result = self.run_p8lib(*args, **kwargs)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual(result.stdout, "", "nothing goes to standard output on failure")
+        self.assertEqual(
+            result.stdout, "", "nothing goes to standard output on failure"
+        )
         self.assertIn(expect, result.stderr)
         return result
 
@@ -65,9 +82,13 @@ class Case(unittest.TestCase):
         root = self.tmp / "libs" / (directory or name)
         (root / "src").mkdir(parents=True)
         (root / "p8lib.toml").write_text(
-            f'[package]\nname = "{name}"\ndescription = "the {name} library"\n{extra}')
+            f'[package]\nname = "{name}"\ndescription = "the {name} library"\n{extra}'
+        )
         files = files or {}
-        files.setdefault(f"src/{name}.p8", f"{name} {{\n    sub answer() -> ubyte {{ return 42 }}\n}}\n")
+        files.setdefault(
+            f"src/{name}.p8",
+            f"{name} {{\n    sub answer() -> ubyte {{ return 42 }}\n}}\n",
+        )
         for rel, text in files.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text)
@@ -77,11 +98,19 @@ class Case(unittest.TestCase):
         if not (root / ".git").exists():
             subprocess.run([*GIT, "init", "-q", "-b", "main", str(root)], check=True)
         subprocess.run([*GIT, "-C", str(root), "add", "-A"], check=True)
-        subprocess.run([*GIT, "-C", str(root), "commit", "-q", "-m", message], check=True)
+        subprocess.run(
+            [*GIT, "-C", str(root), "commit", "-q", "-m", message], check=True
+        )
         if tag:
-            subprocess.run([*GIT, "-C", str(root), "tag", "-a", tag, "-m", tag], check=True)
-        return subprocess.run([*GIT, "-C", str(root), "rev-parse", "HEAD"],
-                              check=True, capture_output=True, text=True).stdout.strip()
+            subprocess.run(
+                [*GIT, "-C", str(root), "tag", "-a", tag, "-m", tag], check=True
+            )
+        return subprocess.run(
+            [*GIT, "-C", str(root), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
     def path_dep(self, name, root):
         return f'{name} = {{ path = "{root.as_posix()}" }}\n'
@@ -96,27 +125,43 @@ class Case(unittest.TestCase):
 
 class TargetKeys(unittest.TestCase):
     def test_name_family_cpu_default(self):
-        self.assertEqual(p8lib.target_keys("coco2ram"), ["coco2ram", "coco2", "coco", "6809", "default"])
+        self.assertEqual(
+            p8lib.target_keys("coco2ram"),
+            ["coco2ram", "coco2", "coco", "6809", "default"],
+        )
         self.assertEqual(p8lib.target_keys("c64"), ["c64", "6502", "default"])
-        self.assertEqual(p8lib.target_keys("cx16"), ["cx16", "65c02", "6502", "default"])
-        self.assertEqual(p8lib.target_keys("mega65"), ["mega65", "45gs02", "65c02", "6502", "default"])
+        self.assertEqual(
+            p8lib.target_keys("cx16"), ["cx16", "65c02", "6502", "default"]
+        )
+        self.assertEqual(
+            p8lib.target_keys("mega65"),
+            ["mega65", "45gs02", "65c02", "6502", "default"],
+        )
 
     def test_llvm_targets_are_one_family_without_cpu(self):
         for target in ("llvm16", "llvm32", "llvm64"):
             self.assertEqual(p8lib.target_keys(target), [target, "llvm", "default"])
 
     def test_cpu_option(self):
-        self.assertEqual(p8lib.target_keys("w65c816sxb", cpu="65816"),
-                         ["w65c816sxb", "65816", "65c02", "6502", "default"])
-        self.assertEqual(p8lib.target_keys("mega65", cpu="6502"), ["mega65", "6502", "default"])
+        self.assertEqual(
+            p8lib.target_keys("w65c816sxb", cpu="65816"),
+            ["w65c816sxb", "65816", "65c02", "6502", "default"],
+        )
+        self.assertEqual(
+            p8lib.target_keys("mega65", cpu="6502"), ["mega65", "6502", "default"]
+        )
         with self.assertRaises(p8lib.P8Error):
             p8lib.target_keys("c64", cpu="8080")
 
     def test_as_option_and_custom_target_file(self):
-        self.assertEqual(p8lib.target_keys("mymachine", as_name="cx16"),
-                         ["mymachine", "cx16", "65c02", "6502", "default"])
-        self.assertEqual(p8lib.target_keys("targets/mymachine.properties", as_name="c64"),
-                         ["mymachine", "c64", "6502", "default"])
+        self.assertEqual(
+            p8lib.target_keys("mymachine", as_name="cx16"),
+            ["mymachine", "cx16", "65c02", "6502", "default"],
+        )
+        self.assertEqual(
+            p8lib.target_keys("targets/mymachine.properties", as_name="c64"),
+            ["mymachine", "c64", "6502", "default"],
+        )
         with self.assertRaises(p8lib.P8Error):
             p8lib.target_keys("mymachine")
 
@@ -144,27 +189,48 @@ class TargetKeys(unittest.TestCase):
 class Shorthand(unittest.TestCase):
     def test_owner_repo_at_tag_in_a_manifest(self):
         plain = p8lib.parse_dep("libmem", "gillham/prog8malloc")
-        self.assertEqual((plain.url, plain.ref), ("https://github.com/gillham/prog8malloc", {}))
+        self.assertEqual(
+            (plain.url, plain.ref), ("https://github.com/gillham/prog8malloc", {})
+        )
         short = p8lib.parse_dep("libmem", "gillham/prog8malloc@v1.0")
-        table = p8lib.parse_dep("libmem", {"git": "https://github.com/gillham/prog8malloc", "tag": "v1.0"})
+        table = p8lib.parse_dep(
+            "libmem", {"git": "https://github.com/gillham/prog8malloc", "tag": "v1.0"}
+        )
         self.assertEqual(short, table)
-        for bad in ("gillham/prog8malloc@", "gillham/prog8malloc@-x", "gillham/prog8malloc@a b",
-                    "gillham/prog8malloc@a@b", "prog8malloc@v1.0"):
+        for bad in (
+            "gillham/prog8malloc@",
+            "gillham/prog8malloc@-x",
+            "gillham/prog8malloc@a b",
+            "gillham/prog8malloc@a@b",
+            "prog8malloc@v1.0",
+        ):
             with self.subTest(bad=bad), self.assertRaises(p8lib.P8Error):
                 p8lib.parse_dep("libmem", bad)
 
     def test_the_line_install_writes(self):
         line = lambda spec, **ref: p8lib.dependency_line("libmem", spec, ref)[0]
         self.assertEqual(line("gillham/prog8malloc"), 'libmem = "gillham/prog8malloc"')
-        self.assertEqual(line("gillham/prog8malloc@v1.0"), 'libmem = "gillham/prog8malloc@v1.0"')
-        self.assertEqual(line("gillham/prog8malloc", tag="v1.0"), 'libmem = "gillham/prog8malloc@v1.0"')
-        self.assertEqual(line("gillham/prog8malloc", branch="main"),
-                         'libmem = { git = "https://github.com/gillham/prog8malloc", branch = "main" }')
-        self.assertEqual(line("https://example.org/x.git", tag="v1.0"),
-                         'libmem = { git = "https://example.org/x.git", tag = "v1.0" }')
+        self.assertEqual(
+            line("gillham/prog8malloc@v1.0"), 'libmem = "gillham/prog8malloc@v1.0"'
+        )
+        self.assertEqual(
+            line("gillham/prog8malloc", tag="v1.0"),
+            'libmem = "gillham/prog8malloc@v1.0"',
+        )
+        self.assertEqual(
+            line("gillham/prog8malloc", branch="main"),
+            'libmem = { git = "https://github.com/gillham/prog8malloc", branch = "main" }',
+        )
+        self.assertEqual(
+            line("https://example.org/x.git", tag="v1.0"),
+            'libmem = { git = "https://example.org/x.git", tag = "v1.0" }',
+        )
         with self.assertRaises(p8lib.P8Error):
             line("gillham/prog8malloc@v1.0", tag="v2.0")
-        for spec, ref in (("gillham/prog8malloc@v1.0", {}), ("gillham/prog8malloc", {"tag": "v1.0"})):
+        for spec, ref in (
+            ("gillham/prog8malloc@v1.0", {}),
+            ("gillham/prog8malloc", {"tag": "v1.0"}),
+        ):
             written, dep = p8lib.dependency_line("libmem", spec, ref)
             self.assertEqual(dep.ref, {"tag": "v1.0"})
 
@@ -209,10 +275,14 @@ txt {
     sub print_centered(str s) { }
 }
 """
-        self.assertEqual(self.blocks(text), [
-            ("regex", False, ["match", "fast", "chrout"]),
-            ("regex_tables", False, []),
-            ("txt", True, ["print_centered"])])
+        self.assertEqual(
+            self.blocks(text),
+            [
+                ("regex", False, ["match", "fast", "chrout"]),
+                ("regex_tables", False, []),
+                ("txt", True, ["print_centered"]),
+            ],
+        )
 
     def test_a_file_without_blocks(self):
         self.assertEqual(self.blocks("%import shared_things\n; nothing else\n"), [])
@@ -223,48 +293,83 @@ class PathLibraries(Case):
         self.assertEqual(self.ok("-version").stdout, f"p8lib {p8lib.__version__}\n")
 
     def test_blocks_are_named_after_the_library(self):
-        lib = self.library("libmem", files={"src/libmem.p8": "mem {\n    sub malloc(uword size) { }\n}\n"})
+        lib = self.library(
+            "libmem",
+            files={"src/libmem.p8": "mem {\n    sub malloc(uword size) { }\n}\n"},
+        )
         self.program(self.path_dep("libmem", lib))
-        self.fails("install", expect="src/libmem.p8: block 'mem': a block of 'libmem' is named libmem or libmem_...")
-        (lib / "src/libmem.p8").write_text("libmem {\n    sub malloc(uword size) { }\n}\nlibmem_pool {\n}\n")
+        self.fails(
+            "install",
+            expect="src/libmem.p8: block 'mem': a block of 'libmem' is named libmem or libmem_...",
+        )
+        (lib / "src/libmem.p8").write_text(
+            "libmem {\n    sub malloc(uword size) { }\n}\nlibmem_pool {\n}\n"
+        )
         self.ok("install")
         self.ok("check", cwd=lib)
 
     def test_merges_must_be_listed(self):
         merge = "txt {\n    %option merge\n    sub print(str s) { }\n    sub print_fast(str s) { }\n}\n"
-        lib = self.library("fastprint", files={"src/fastprint.p8": "fastprint { }\n" + merge})
+        lib = self.library(
+            "fastprint", files={"src/fastprint.p8": "fastprint { }\n" + merge}
+        )
         self.program(self.path_dep("fastprint", lib))
-        self.fails("install", expect="merges into the block 'txt', which [merges] does not list")
+        self.fails(
+            "install",
+            expect="merges into the block 'txt', which [merges] does not list",
+        )
         manifest = lib / "p8lib.toml"
         manifest.write_text(manifest.read_text() + '[merges]\ntxt = ["print"]\n')
-        self.fails("install", expect="defines txt.print_fast, which [merges] does not list")
-        manifest.write_text(manifest.read_text().replace('["print"]', '["print", "print_fast"]'))
+        self.fails(
+            "install", expect="defines txt.print_fast, which [merges] does not list"
+        )
+        manifest.write_text(
+            manifest.read_text().replace('["print"]', '["print", "print_fast"]')
+        )
         self.ok("install")
         # merging into its own block needs no listing
-        (lib / "src/fastprint_more.p8").write_text("fastprint {\n    %option merge\n    sub more() { }\n}\n")
+        (lib / "src/fastprint_more.p8").write_text(
+            "fastprint {\n    %option merge\n    sub more() { }\n}\n"
+        )
         self.ok("install")
         # and a block of someone else without merge is just a clash
         (lib / "src/fastprint_more.p8").write_text("txt {\n    sub more() { }\n}\n")
         self.fails("install", expect="block 'txt': a block of 'fastprint'")
 
     def test_own_directories(self):
-        lib = self.library("regex", '[targets]\nc64 = ["src/c64"]\ndefault = []\n',
-                           {"src/c64/regex_platform.p8": "regex_platform { }\n"})
+        lib = self.library(
+            "regex",
+            '[targets]\nc64 = ["src/c64"]\ndefault = []\n',
+            {"src/c64/regex_platform.p8": "regex_platform { }\n"},
+        )
         (self.prog / "src/c64").mkdir(parents=True)
         (self.prog / "src/main.p8").write_text("main { }\n")
         self.program(self.path_dep("regex", lib))
         self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src", lib / "src/c64"])
-        self.assertEqual(self.srcdirs("-target", "c64", "-own"), [self.prog / "src", lib / "src", lib / "src/c64"])
+        self.assertEqual(
+            self.srcdirs("-target", "c64", "-own"),
+            [self.prog / "src", lib / "src", lib / "src/c64"],
+        )
         (self.prog / "p8lib.toml").write_text(
-            '[targets]\nc64 = ["src/c64"]\ndefault = []\n[dependencies]\n' + self.path_dep("regex", lib))
-        self.assertEqual(self.srcdirs("-target", "c64", "-own"),
-                         [self.prog / "src", self.prog / "src/c64", lib / "src", lib / "src/c64"])
-        self.assertEqual(self.srcdirs("-target", "cx16", "--own"), [self.prog / "src", lib / "src"])
+            '[targets]\nc64 = ["src/c64"]\ndefault = []\n[dependencies]\n'
+            + self.path_dep("regex", lib)
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "c64", "-own"),
+            [self.prog / "src", self.prog / "src/c64", lib / "src", lib / "src/c64"],
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "cx16", "--own"), [self.prog / "src", lib / "src"]
+        )
         # a library builds its own demo the same way, with no dependencies at all
-        self.assertEqual(self.ok("srcdirs", "-target", "c64", "-own", cwd=lib).stdout,
-                         os.pathsep.join([str(lib / "src"), str(lib / "src/c64")]) + "\n")
+        self.assertEqual(
+            self.ok("srcdirs", "-target", "c64", "-own", cwd=lib).stdout,
+            os.pathsep.join([str(lib / "src"), str(lib / "src/c64")]) + "\n",
+        )
         shutil.rmtree(self.prog / "src")
-        self.fails("srcdirs", "-target", "c64", "-own", expect="directory 'src' does not exist")
+        self.fails(
+            "srcdirs", "-target", "c64", "-own", expect="directory 'src' does not exist"
+        )
 
     def test_no_dependencies_gives_an_empty_line(self):
         self.program("")
@@ -276,17 +381,33 @@ class PathLibraries(Case):
         self.fails("srcdirs", "-target", "c64", expect="no p8lib.toml")
 
     def test_target_directories(self):
-        lib = self.library("regex", '[targets]\nc64 = ["src/c64"]\ncx16 = ["src/cx16"]\n6502 = ["src/6502"]\n', {
-            "src/c64/regex_platform.p8": "regex_platform { }\n",
-            "src/cx16/regex_platform.p8": "regex_platform { }\n",
-            "src/6502/regex_platform.p8": "regex_platform { }\n"})
+        lib = self.library(
+            "regex",
+            '[targets]\nc64 = ["src/c64"]\ncx16 = ["src/cx16"]\n6502 = ["src/6502"]\n',
+            {
+                "src/c64/regex_platform.p8": "regex_platform { }\n",
+                "src/cx16/regex_platform.p8": "regex_platform { }\n",
+                "src/6502/regex_platform.p8": "regex_platform { }\n",
+            },
+        )
         self.program(self.path_dep("regex", lib))
         self.ok("install")
         self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src", lib / "src/c64"])
-        self.assertEqual(self.srcdirs("--target", "cx16"), [lib / "src", lib / "src/cx16"])
-        self.assertEqual(self.srcdirs("-target", "pet32"), [lib / "src", lib / "src/6502"])
-        self.assertEqual(self.srcdirs("-target", "f256"), [lib / "src", lib / "src/6502"], "65c02 falls back")
-        self.assertEqual(self.srcdirs("-target", "mine", "-as", "c64"), [lib / "src", lib / "src/c64"])
+        self.assertEqual(
+            self.srcdirs("--target", "cx16"), [lib / "src", lib / "src/cx16"]
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "pet32"), [lib / "src", lib / "src/6502"]
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "f256"),
+            [lib / "src", lib / "src/6502"],
+            "65c02 falls back",
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "mine", "-as", "c64"),
+            [lib / "src", lib / "src/c64"],
+        )
         self.fails("srcdirs", "-target", "coco2", expect="has nothing for target coco2")
         self.fails("srcdirs", "-target", "mine", expect="unknown target")
 
@@ -295,25 +416,45 @@ class PathLibraries(Case):
         self.program(self.path_dep("regex", lib))
         (self.prog / "deep/er").mkdir(parents=True)
         self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src"])
-        self.assertEqual(p8lib.os.pathsep.join([str(lib / "src")]) + "\n",
-                         self.ok("srcdirs", "-target", "c64", cwd=self.prog / "deep/er").stdout)
-        self.assertEqual(str(lib / "src") + "\n",
-                         self.ok("srcdirs", "-target", "c64", "-manifest", str(self.prog), cwd=self.tmp).stdout)
+        self.assertEqual(
+            p8lib.os.pathsep.join([str(lib / "src")]) + "\n",
+            self.ok("srcdirs", "-target", "c64", cwd=self.prog / "deep/er").stdout,
+        )
+        self.assertEqual(
+            str(lib / "src") + "\n",
+            self.ok(
+                "srcdirs", "-target", "c64", "-manifest", str(self.prog), cwd=self.tmp
+            ).stdout,
+        )
 
     def test_false_excludes_a_cpu_and_what_falls_back_to_it(self):
-        lib = self.library("nmos", '[targets]\n6502 = []\n65c02 = false\n')
+        lib = self.library("nmos", "[targets]\n6502 = []\n65c02 = false\n")
         self.program(self.path_dep("nmos", lib))
         self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src"])
         self.fails("srcdirs", "-target", "cx16", expect="'nmos' is not for 65c02")
         self.fails("srcdirs", "-target", "mega65", expect="'nmos' is not for 65c02")
-        self.fails("srcdirs", "-target", "w65c816sxb", "-cpu", "65816", expect="'nmos' is not for 65c02")
-        self.assertEqual(self.srcdirs("-target", "mega65", "-cpu", "6502"), [lib / "src"])
+        self.fails(
+            "srcdirs",
+            "-target",
+            "w65c816sxb",
+            "-cpu",
+            "65816",
+            expect="'nmos' is not for 65c02",
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "mega65", "-cpu", "6502"), [lib / "src"]
+        )
 
     def test_default(self):
-        lib = self.library("gfx", '[targets]\ncx16 = ["src/cx16"]\ndefault = []\n',
-                           {"src/cx16/gfx_vera.p8": "gfx_vera { }\n"})
+        lib = self.library(
+            "gfx",
+            '[targets]\ncx16 = ["src/cx16"]\ndefault = []\n',
+            {"src/cx16/gfx_vera.p8": "gfx_vera { }\n"},
+        )
         self.program(self.path_dep("gfx", lib))
-        self.assertEqual(self.srcdirs("-target", "cx16"), [lib / "src", lib / "src/cx16"])
+        self.assertEqual(
+            self.srcdirs("-target", "cx16"), [lib / "src", lib / "src/cx16"]
+        )
         self.assertEqual(self.srcdirs("-target", "llvm64"), [lib / "src"])
 
     def test_key_must_be_the_name(self):
@@ -322,10 +463,18 @@ class PathLibraries(Case):
         self.fails("install", expect="calls itself 'regex'")
 
     def test_directories_must_stay_inside(self):
-        for rel, expect in (("../other", "has .. in it"), ("/etc", "is not relative"),
-                            ("src/nothere", "does not exist"), ("src\\\\c64", "backslash")):
+        for rel, expect in (
+            ("../other", "has .. in it"),
+            ("/etc", "is not relative"),
+            ("src/nothere", "does not exist"),
+            ("src\\\\c64", "backslash"),
+        ):
             with self.subTest(rel=rel):
-                lib = self.library("esc", f'[targets]\nc64 = ["{rel}"]\n', directory=f"esc{abs(hash(rel))}")
+                lib = self.library(
+                    "esc",
+                    f'[targets]\nc64 = ["{rel}"]\n',
+                    directory=f"esc{abs(hash(rel))}",
+                )
                 self.program(self.path_dep("esc", lib))
                 self.fails("install", expect=expect)
                 self.fails("srcdirs", "-target", "c64", expect=expect)
@@ -355,11 +504,18 @@ class PathLibraries(Case):
         self.fails("install", expect="keeps its sources in src/")
 
     def test_same_module_in_two_directories(self):
-        lib = self.library("regex", '[targets]\nc64 = ["src/c64"]\n', {
-            "src/regex_platform.p8": "regex_platform { }\n",
-            "src/c64/regex_platform.p8": "regex_platform { }\n"})
+        lib = self.library(
+            "regex",
+            '[targets]\nc64 = ["src/c64"]\n',
+            {
+                "src/regex_platform.p8": "regex_platform { }\n",
+                "src/c64/regex_platform.p8": "regex_platform { }\n",
+            },
+        )
         self.program(self.path_dep("regex", lib))
-        self.fails("srcdirs", "-target", "c64", expect="'regex_platform' is there twice")
+        self.fails(
+            "srcdirs", "-target", "c64", expect="'regex_platform' is there twice"
+        )
 
     def test_two_libraries_merge_the_same_name(self):
         one = self.library("fastprint", '[merges]\ntxt = ["print", "print_fast"]\n')
@@ -368,7 +524,9 @@ class PathLibraries(Case):
         self.assertIn("merges: txt.print, txt.print_fast", self.ok("list").stdout)
         self.program(self.path_dep("fastprint", one) + self.path_dep("colorprint", two))
         for command in (["install"], ["srcdirs", "-target", "c64"]):
-            self.fails(*command, expect="'fastprint' and 'colorprint' both define txt.print")
+            self.fails(
+                *command, expect="'fastprint' and 'colorprint' both define txt.print"
+            )
 
     def test_merges_of_different_names_are_fine(self):
         one = self.library("fastprint", '[merges]\ntxt = ["print_fast"]\n')
@@ -377,13 +535,19 @@ class PathLibraries(Case):
         self.assertEqual(self.srcdirs("-target", "c64"), [one / "src", two / "src"])
 
     def test_check(self):
-        good = self.library("regex", '[targets]\nc64 = ["src/c64"]\nc65 = []\n',
-                            {"src/c64/regex_platform.p8": "regex_platform { }\n"})
+        good = self.library(
+            "regex",
+            '[targets]\nc64 = ["src/c64"]\nc65 = []\n',
+            {"src/c64/regex_platform.p8": "regex_platform { }\n"},
+        )
         result = self.ok("check", cwd=good)
         self.assertIn("follows the rules", result.stderr)
         self.assertIn("[targets] c65 is not a target", result.stderr)
-        bad = self.library("bad", '[merges]\nbad_tables = ["x"]\n[dependencies]\nother = { path = "../other" }\n',
-                           {"src/tables.p8": "tables { }\n"})
+        bad = self.library(
+            "bad",
+            '[merges]\nbad_tables = ["x"]\n[dependencies]\nother = { path = "../other" }\n',
+            {"src/tables.p8": "tables { }\n"},
+        )
         result = self.fails("check", cwd=bad, expect="src/tables.p8")
         self.assertIn("library's own block", result.stderr)
         self.assertIn("a path works only on this machine", result.stderr)
@@ -394,7 +558,12 @@ class PathLibraries(Case):
 class Init(Case):
     def test_a_library_that_is_ready(self):
         root = self.tmp / "prog8regex"
-        for rel in ("src/regex.p8", "src/c64/regex_platform.p8", "src/cx16/regex_platform.p8", "src/docs/notes.txt"):
+        for rel in (
+            "src/regex.p8",
+            "src/c64/regex_platform.p8",
+            "src/cx16/regex_platform.p8",
+            "src/docs/notes.txt",
+        ):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text("")
         result = self.ok("init", cwd=root)
@@ -408,7 +577,12 @@ class Init(Case):
 
     def test_a_library_that_needs_work(self):
         root = self.tmp / "prog8malloc"
-        for rel in ("src/libmem.p8", "src/main.p8", "src/c64/malloc_platform.p8", "src/mymachine/malloc_platform.p8"):
+        for rel in (
+            "src/libmem.p8",
+            "src/main.p8",
+            "src/c64/malloc_platform.p8",
+            "src/mymachine/malloc_platform.p8",
+        ):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text("")
         result = self.ok("init", cwd=root)
@@ -437,7 +611,9 @@ class GitLibraries(Case):
         (lib / "src/regex_more.p8").write_text("regex_more { }\n")
         second = self.commit(lib)
         self.ok("install")
-        self.assertEqual(self.lock()["regex"]["commit"], first, "install keeps the lock")
+        self.assertEqual(
+            self.lock()["regex"]["commit"], first, "install keeps the lock"
+        )
         self.assertEqual(self.srcdirs("-target", "c64"), [clone])
 
         self.assertIn("regex", self.ok("update").stderr)
@@ -447,11 +623,19 @@ class GitLibraries(Case):
         manifest = lib / "p8lib.toml"
         manifest.write_text(manifest.read_text() + 'prog8 = "12"\n')
         self.commit(lib)
-        self.assertIn("was written for Prog8 (not said), and is now for Prog8 12", self.ok("update").stderr)
+        self.assertIn(
+            "was written for Prog8 (not said), and is now for Prog8 12",
+            self.ok("update").stderr,
+        )
         self.assertIn("prog8 12", self.ok("list").stdout)
-        manifest.write_text(manifest.read_text().replace('prog8 = "12"', 'prog8 = "14"'))
+        manifest.write_text(
+            manifest.read_text().replace('prog8 = "12"', 'prog8 = "14"')
+        )
         third = self.commit(lib)
-        self.assertIn("regex was written for Prog8 12, and is now for Prog8 14", self.ok("update").stderr)
+        self.assertIn(
+            "regex was written for Prog8 12, and is now for Prog8 14",
+            self.ok("update").stderr,
+        )
         self.assertIn("prog8 14", self.ok("list").stdout)
         (lib / "src/regex_evenmore.p8").write_text("regex_evenmore { }\n")
         self.commit(lib)
@@ -470,7 +654,7 @@ class GitLibraries(Case):
         self.ok("install")
         (lib / "src/regex_more.p8").write_text("regex_more { }\n")
         self.commit(lib)
-        shutil.rmtree(self.store)                       # another machine
+        shutil.rmtree(self.store)  # another machine
         self.fails("srcdirs", "-target", "c64", expect="'regex' is not installed")
         self.ok("install")
         self.assertEqual(self.lock()["regex"]["commit"], first)
@@ -482,12 +666,20 @@ class GitLibraries(Case):
         (lib / "src/regex_more.p8").write_text("regex_more { }\n")
         head = self.commit(lib)
         subprocess.run([*GIT, "-C", str(lib), "branch", "stable", tagged], check=True)
-        for ref, commit in (({"tag": "v1.0"}, tagged), ({"branch": "stable"}, tagged),
-                            ({"branch": "main"}, head), ({"rev": tagged}, tagged), ({}, head)):
+        for ref, commit in (
+            ({"tag": "v1.0"}, tagged),
+            ({"branch": "stable"}, tagged),
+            ({"branch": "main"}, head),
+            ({"rev": tagged}, tagged),
+            ({}, head),
+        ):
             with self.subTest(ref=ref):
                 self.program(self.git_dep("regex", lib, **ref))
                 self.ok("install")
-                self.assertEqual(self.lock()["regex"], {"git": lib.as_uri(), "requested": ref, "commit": commit})
+                self.assertEqual(
+                    self.lock()["regex"],
+                    {"git": lib.as_uri(), "requested": ref, "commit": commit},
+                )
         self.program(self.git_dep("regex", lib, tag="v9"))
         self.fails("install", expect="no tag 'v9'")
 
@@ -511,7 +703,9 @@ class GitLibraries(Case):
     def test_library_of_a_library(self):
         strings2 = self.library("strings2")
         self.commit(strings2)
-        regex = self.library("regex", "[dependencies]\n" + self.git_dep("strings2", strings2))
+        regex = self.library(
+            "regex", "[dependencies]\n" + self.git_dep("strings2", strings2)
+        )
         self.commit(regex)
 
         self.program(self.git_dep("regex", regex))
@@ -522,28 +716,38 @@ class GitLibraries(Case):
         self.assertEqual(sorted(self.lock()), ["regex", "strings2"])
         dirs = self.srcdirs("-target", "c64")
         self.assertEqual([d.name for d in dirs], ["src", "src"])
-        self.assertTrue((dirs[0] / "regex.p8").is_file() and (dirs[1] / "strings2.p8").is_file())
+        self.assertTrue(
+            (dirs[0] / "regex.p8").is_file() and (dirs[1] / "strings2.p8").is_file()
+        )
 
     def test_two_requests_that_do_not_agree(self):
         strings2 = self.library("strings2")
         self.commit(strings2, tag="v1")
         (strings2 / "src/strings2_more.p8").write_text("strings2_more { }\n")
         self.commit(strings2, tag="v2")
-        regex = self.library("regex", "[dependencies]\n" + self.git_dep("strings2", strings2, tag="v1"))
+        regex = self.library(
+            "regex", "[dependencies]\n" + self.git_dep("strings2", strings2, tag="v1")
+        )
         self.commit(regex)
 
-        self.program(self.git_dep("regex", regex) + self.git_dep("strings2", strings2, tag="v2"))
+        self.program(
+            self.git_dep("regex", regex) + self.git_dep("strings2", strings2, tag="v2")
+        )
         result = self.fails("install", expect="'strings2' is wanted in two ways")
         self.assertIn("the program wants", result.stderr)
         self.assertIn("'regex' wants", result.stderr)
 
-        self.program(self.git_dep("regex", regex) + self.git_dep("strings2", strings2, tag="v1"))
+        self.program(
+            self.git_dep("regex", regex) + self.git_dep("strings2", strings2, tag="v1")
+        )
         self.ok("install")
 
     def test_the_programs_path_stands_for_every_request(self):
         strings2 = self.library("strings2")
         self.commit(strings2)
-        regex = self.library("regex", "[dependencies]\n" + self.git_dep("strings2", strings2))
+        regex = self.library(
+            "regex", "[dependencies]\n" + self.git_dep("strings2", strings2)
+        )
         self.commit(regex)
         self.program(self.git_dep("regex", regex) + self.path_dep("strings2", strings2))
         self.ok("install")
@@ -551,7 +755,9 @@ class GitLibraries(Case):
         self.assertEqual(self.srcdirs("-target", "c64")[1], strings2 / "src")
 
     def test_a_library_may_not_use_a_path(self):
-        regex = self.library("regex", '[dependencies]\nstrings2 = { path = "../strings2" }\n')
+        regex = self.library(
+            "regex", '[dependencies]\nstrings2 = { path = "../strings2" }\n'
+        )
         self.library("strings2")
         self.commit(regex)
         self.program(self.git_dep("regex", regex))
@@ -564,20 +770,27 @@ class GitLibraries(Case):
         self.commit(strings2)
         manifest = self.prog / "p8lib.toml"
 
-        result = self.ok("install", regex.as_uri())             # no manifest yet
+        result = self.ok("install", regex.as_uri())  # no manifest yet
         self.assertIn(f'regex = {{ git = "{regex.as_uri()}" }}', result.stderr)
-        self.assertEqual(manifest.read_text(), f'[dependencies]\nregex = {{ git = "{regex.as_uri()}" }}\n')
+        self.assertEqual(
+            manifest.read_text(),
+            f'[dependencies]\nregex = {{ git = "{regex.as_uri()}" }}\n',
+        )
         self.assertEqual(sorted(self.lock()), ["regex"])
         self.fails("install", regex.as_uri(), expect="'regex' is in")
 
-        manifest.write_text("# my game\n[dependencies]\n# libraries\n"
-                            f"{self.git_dep('regex', regex)}\n[other]\nkey = 1  # kept\n")
+        manifest.write_text(
+            "# my game\n[dependencies]\n# libraries\n"
+            f"{self.git_dep('regex', regex)}\n[other]\nkey = 1  # kept\n"
+        )
         self.ok("install", strings2.as_uri())
-        self.assertEqual(manifest.read_text(),
-                         "# my game\n[dependencies]\n# libraries\n"
-                         f"{self.git_dep('regex', regex)}"
-                         f'strings2 = {{ git = "{strings2.as_uri()}" }}\n'
-                         "\n[other]\nkey = 1  # kept\n")
+        self.assertEqual(
+            manifest.read_text(),
+            "# my game\n[dependencies]\n# libraries\n"
+            f"{self.git_dep('regex', regex)}"
+            f'strings2 = {{ git = "{strings2.as_uri()}" }}\n'
+            "\n[other]\nkey = 1  # kept\n",
+        )
         self.assertEqual(sorted(self.lock()), ["regex", "strings2"])
         self.assertEqual(len(self.srcdirs("-target", "c64")), 2)
 
@@ -608,9 +821,9 @@ class GitLibraries(Case):
     def test_install_a_library_into_a_manifest_it_cannot_edit(self):
         regex = self.library("regex")
         self.commit(regex)
-        (self.prog / "p8lib.toml").write_text('dependencies = { }\n')
+        (self.prog / "p8lib.toml").write_text("dependencies = { }\n")
         self.fails("install", regex.as_uri(), expect="add this line by hand")
-        self.assertEqual((self.prog / "p8lib.toml").read_text(), 'dependencies = { }\n')
+        self.assertEqual((self.prog / "p8lib.toml").read_text(), "dependencies = { }\n")
 
     def test_url_that_looks_like_an_option(self):
         self.program('regex = { git = "--upload-pack=touch_pwned" }\n')
@@ -624,7 +837,9 @@ class GitLibraries(Case):
         self.fails("install", expect="there is no p8lib.toml")
 
 
-COMPILERS = [c for c in ("prog8c", "prog8c-beta", "prog8c-llvm", "p8c") if shutil.which(c)]
+COMPILERS = [
+    c for c in ("prog8c", "prog8c-beta", "prog8c-llvm", "p8c") if shutil.which(c)
+]
 
 
 class Compilers(Case):
@@ -633,29 +848,56 @@ class Compilers(Case):
     def compile(self, compiler, target, dirs):
         (self.prog / "main.p8").write_text(
             "%import greet\n%import regex\n"
-            "main {\n    sub start() {\n        cx16.r0L = greet.answer() + regex.answer() + regex_platform.id()\n    }\n}\n")
+            "main {\n    sub start() {\n        cx16.r0L = greet.answer() + regex.answer() + regex_platform.id()\n    }\n}\n"
+        )
         srcdirs = os.pathsep.join(map(str, dirs))
         options = [] if compiler == "p8c" else ["-plaintext", "-quiet"]
-        return subprocess.run([compiler, "-target", target, "-check", *options, "-srcdirs", srcdirs, "main.p8"],
-                              cwd=self.prog, capture_output=True, text=True)
+        return subprocess.run(
+            [
+                compiler,
+                "-target",
+                target,
+                "-check",
+                *options,
+                "-srcdirs",
+                srcdirs,
+                "main.p8",
+            ],
+            cwd=self.prog,
+            capture_output=True,
+            text=True,
+        )
 
     @unittest.skipUnless(COMPILERS, "no Prog8 compiler on the PATH")
     def test_compilers_find_the_libraries(self):
         greet = self.library("greet")
         self.commit(greet, tag="v1")
-        regex = self.library("regex", '[targets]\nc64 = ["src/c64"]\n6502 = ["src/6502"]\n', {
-            "src/regex.p8": "%import regex_platform\nregex {\n    sub answer() -> ubyte { return 42 }\n}\n",
-            "src/c64/regex_platform.p8": "regex_platform {\n    sub id() -> ubyte { return 64 }\n}\n",
-            "src/6502/regex_platform.p8": "regex_platform {\n    sub id() -> ubyte { return 2 }\n}\n"})
-        self.program(self.git_dep("greet", greet, tag="v1") + self.path_dep("regex", regex))
+        regex = self.library(
+            "regex",
+            '[targets]\nc64 = ["src/c64"]\n6502 = ["src/6502"]\n',
+            {
+                "src/regex.p8": "%import regex_platform\nregex {\n    sub answer() -> ubyte { return 42 }\n}\n",
+                "src/c64/regex_platform.p8": "regex_platform {\n    sub id() -> ubyte { return 64 }\n}\n",
+                "src/6502/regex_platform.p8": "regex_platform {\n    sub id() -> ubyte { return 2 }\n}\n",
+            },
+        )
+        self.program(
+            self.git_dep("greet", greet, tag="v1") + self.path_dep("regex", regex)
+        )
         self.ok("install")
         for compiler in COMPILERS:
             for target in ("c64", "pet32"):
                 with self.subTest(compiler=compiler, target=target):
-                    with_libs = self.compile(compiler, target, self.srcdirs("-target", target))
-                    self.assertEqual(with_libs.returncode, 0, with_libs.stdout + with_libs.stderr)
+                    with_libs = self.compile(
+                        compiler, target, self.srcdirs("-target", target)
+                    )
+                    self.assertEqual(
+                        with_libs.returncode, 0, with_libs.stdout + with_libs.stderr
+                    )
                     without = self.compile(compiler, target, [self.prog])
-                    self.assertNotEqual(without.returncode, 0, "the program needs the libraries")
+                    self.assertNotEqual(
+                        without.returncode, 0, "the program needs the libraries"
+                    )
 
 
 if __name__ == "__main__":
