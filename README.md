@@ -134,6 +134,37 @@ library.
 To remove a library, take its line out of `p8lib.toml` and run `p8lib
 install`.
 
+### Documentation of the libraries
+
+The libraries are kept outside the program's repository, so `p8lib docs`
+says where they are:
+
+```
+$ p8lib docs
+libmem  C style malloc, calloc, realloc and free
+  from     https://github.com/gillham/prog8malloc at commit 3873192dc4
+  prog8    14
+  import   %import libmem
+  docs     /home/me/.local/share/p8lib/clones/.../README.md
+  sources  /home/me/.local/share/p8lib/clones/.../src
+           /home/me/.local/share/p8lib/clones/.../src/c64  (for c64)
+```
+
+`p8lib docs libmem` prints the documentation itself.  Neither uses the
+network.
+
+A coding agent does not find the libraries by itself.  Tell it, in the
+program's `AGENTS.md` or `CLAUDE.md`:
+
+```
+This project gets its libraries with p8lib.  Run "p8lib docs" for what
+they are and where their documentation is.
+```
+
+What `p8lib docs` prints is written by the authors of the libraries.  It
+is something to read, and `p8lib` says so at the top; it never puts a
+library's text into the program's own files.
+
 ## Commands
 
 | Command | What it does |
@@ -142,6 +173,7 @@ install`.
 | `p8lib install owner/repo[@tag]` | adds a library to `p8lib.toml` first; also takes a git URL, and `-tag`, `-branch` or `-rev` |
 | `p8lib update [name ...]` | moves the lock to the newest commits the manifest allows |
 | `p8lib list` | the libraries of the program: commit, Prog8 version, description, and what they merge into other blocks |
+| `p8lib docs [name ...]` | what the libraries are and where their documentation and sources are; with a name, prints that library's documentation |
 | `p8lib srcdirs -target T` | prints the directories for the compiler's `-srcdirs`; with `-own`, the project's own first |
 | `p8lib check` | for a library's author: checks the library in the current directory |
 | `p8lib init [name]` | for a library's author: writes a first `p8lib.toml` |
@@ -172,6 +204,7 @@ name = "regex"
 description = "Regular expressions"
 license = "MIT"
 prog8 = "14"
+docs = ["README.md", "docs/api.md"]
 
 [targets]
 c64  = ["src/c64"]
@@ -180,6 +213,9 @@ cx16 = ["src/cx16"]
 [dependencies]
 strings2 = "someone/prog8strings2"
 ```
+
+`docs` lists the files that `p8lib docs` shows to those who use the
+library.  Without it, that is the README.
 
 In an existing library, `p8lib init` writes this file from what it finds
 and lists what is left to do.  `p8lib check` says whether the library
@@ -284,4 +320,6 @@ finds on the PATH (`prog8c`, `prog8c-beta`, `prog8c-llvm`, `p8c`).
 - `p8lib remove`;
 - finding variables and constants that a library adds to a block of
   someone else and does not list in `[merges]` (subroutines are found);
+- a list of a library's subroutines from `p8lib docs`, for a library with
+  no documentation;
 - cleaning old commits out of the store.

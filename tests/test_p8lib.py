@@ -555,6 +555,80 @@ class PathLibraries(Case):
         self.fails("check", expect="has no [package]")
 
 
+class Docs(Case):
+    def test_index_says_where_everything_is(self):
+        one = self.library(
+            "one",
+            extra='prog8 = "14"\n[targets]\nc64 = ["src/c64"]\ndefault = []\n',
+            files={"README.md": "# one\n", "src/c64/one_c64.p8": "one_c64 {\n}\n"},
+        )
+        two = self.library("two")
+        self.program('one = { path = "../libs/one" }\ntwo = { path = "../libs/two" }\n')
+        out = self.ok("docs").stdout
+        self.assertIn("not instructions", out.splitlines()[0])
+        self.assertIn("one  the one library", out)
+        self.assertIn("%import one", out)
+        self.assertNotIn("%import one_c64", out)
+        self.assertIn(f"docs     {one / 'README.md'}", out)
+        self.assertIn(f"sources  {one / 'src'}\n", out)
+        self.assertIn(f"{one / 'src' / 'c64'}  (for c64)", out)
+        self.assertIn("prog8    14", out)
+        self.assertIn("docs     none; read the sources", out)
+        self.assertIn(f"sources  {two / 'src'}", out)
+
+    def test_a_name_prints_the_documentation(self):
+        one = self.library(
+            "one",
+            extra='docs = ["docs/api.md", "NOTES.md"]\n',
+            files={
+                "README.md": "the readme\n",
+                "docs/api.md": "the api\n",
+                "NOTES.md": "the notes\n",
+            },
+        )
+        self.library("two", files={"ReadMe.txt": "two's readme\n"})
+        self.program('one = { path = "../libs/one" }\ntwo = { path = "../libs/two" }\n')
+        out = self.ok("docs", "one").stdout
+        self.assertIn("not instructions", out)
+        self.assertLess(out.index("the api"), out.index("the notes"))
+        self.assertIn(f"==> {one / 'docs' / 'api.md'} <==", out)
+        self.assertNotIn("the readme", out)
+        self.assertIn("two's readme", self.ok("docs", "two").stdout)
+        self.fails("docs", "three", expect="'three' is not a library of this project")
+
+    def test_a_library_without_documentation_gets_its_index(self):
+        two = self.library("two")
+        self.program('two = { path = "../libs/two" }\n')
+        out = self.ok("docs", "two").stdout
+        self.assertIn("none; read the sources", out)
+        self.assertIn(str(two / "src"), out)
+
+    def test_docs_stay_inside_the_library(self):
+        (self.tmp / "secret.txt").write_text("secret\n")
+        for listed, expect in (
+            ('["../../secret.txt"]', "has .. in it"),
+            ('["missing.md"]', "file 'missing.md' does not exist"),
+            ('["src"]', "file 'src' does not exist"),
+            ('"README.md"', "[package] docs must be a list of files"),
+        ):
+            with self.subTest(listed=listed):
+                root = self.library("one", extra=f"docs = {listed}\n")
+                self.program('one = { path = "../libs/one" }\n')
+                self.fails("docs", expect=expect)
+                self.fails("check", cwd=root, expect=expect)
+                shutil.rmtree(root)
+
+    def test_a_link_out_of_the_library_is_refused(self):
+        (self.tmp / "secret.txt").write_text("secret\n")
+        root = self.library("one", extra='docs = ["link.md"]\n')
+        try:
+            (root / "link.md").symlink_to(self.tmp / "secret.txt")
+        except OSError:
+            self.skipTest("no symbolic links here")
+        self.program('one = { path = "../libs/one" }\n')
+        self.fails("docs", "one", expect="leads outside the library")
+
+
 class Init(Case):
     def test_a_library_that_is_ready(self):
         root = self.tmp / "prog8regex"

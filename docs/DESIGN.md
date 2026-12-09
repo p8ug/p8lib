@@ -268,6 +268,7 @@ name = "regex"
 description = "Regular expressions"
 license = "MIT"
 prog8 = "12"
+docs = ["README.md", "docs/api.md"]
 
 [targets]
 c64  = ["src/c64"]
@@ -297,6 +298,8 @@ strings2 = "someone/prog8strings2"
   run.  A library that drops an old compiler keeps a tag for it (`v1.0`
   for Prog8 12, `v2.0` for 14), and a program that stays with the old
   compiler pins the tag.
+- `docs` lists the files that document the library for those who use it.
+  Without it, that is the README in the library's root.
 
 ### Dependencies of libraries
 
@@ -317,6 +320,8 @@ A library's manifest is input from a stranger.
   inside the library's clone after symbolic links are followed.  Anything
   else is refused, and `srcdirs` never prints a directory outside the
   clone of the library it belongs to.
+- A file in `docs` follows the same rule, so `p8lib docs` never prints a
+  file from outside the clone.
 - A git URL is `https://`.  Others are refused unless the program's own
   manifest lists the dependency with that URL.
 - Names are checked against the rule in "Names" before they are used in a
@@ -409,6 +414,36 @@ one.
 `p8lib.lock` has one entry per library, the libraries of libraries
 included: the name, the URL, what the manifest asked for and the commit.
 
+## Documentation of the libraries
+
+A library's files are in the store, outside the program's repository.
+Somebody who searches the program for how `libmem` is used finds a line
+in `p8lib.toml` and nothing else, and a coding agent is in the same
+place.
+
+`p8lib docs` prints, for each library of the program: its description,
+the repository and commit, the `prog8` value, the modules to `%import`
+(the `.p8` files of `src/`), the paths of its documentation, the paths of
+`src/` and of every `[targets]` directory with the keys that select it,
+and what it merges.  `p8lib docs NAME` prints the documentation files
+themselves, and the same index for a library that has none.  Like
+`srcdirs`, it reads the lock and uses no network.
+
+The index gives paths because a reader, and an agent above all, does
+better searching the files than taking them whole.
+
+An agent learns of the command from one sentence in the program's
+`AGENTS.md` or `CLAUDE.md`, which `p8lib install owner/repo` suggests when
+it adds a library.  `p8lib` does not write that file.
+
+There is no separate "context for agents" that a library provides.  It
+would be text from a stranger that an agent may take for instructions,
+against "Nothing in a library is run when it is fetched".  So it is
+documentation: the output starts by saying that it is reference material
+written by the library's author and not instructions, and `p8lib` never
+copies a library's text into the program's own files.  A library with
+notes for agents lists that file in `docs` like any other.
+
 ## Commands
 
 | Command | What it does |
@@ -416,6 +451,7 @@ included: the name, the URL, what the manifest asked for and the commit.
 | `p8lib install` | fetches everything `p8lib.lock` names; resolves and adds to the lock what the manifest names and the lock does not; takes out of the lock what the manifest no longer needs |
 | `p8lib update [name]` | moves the lock to the newest commit the manifest allows |
 | `p8lib list` | the libraries of the project, with commit, description and merges |
+| `p8lib docs [name ...]` | what the libraries are and where their documentation and sources are; with a name, that library's documentation |
 | `p8lib srcdirs -target T [-own]` | the directories, as above |
 | `p8lib check` | the checks of "Names" on the library in the current directory, for its author |
 | `p8lib init [name]` | writes a first `p8lib.toml` for the library in the current directory, for an author who brings an existing library to `p8lib`: the name from the one module in `src/` or from the directory, `[targets]` from the directories under `src/`.  It then says what `p8lib check` would refuse |
@@ -471,6 +507,10 @@ python3 -m unittest discover -s tests
   directories to a plain file, one per line, for each target.  A compiler
   could read that with no TOML parser, no git and no dependency logic, and
   every compiler could adopt the same file.
+- **Documentation from the sources.**  For a library with no
+  documentation, `p8lib docs` could print its blocks and subroutines.  The
+  reader that checks block names finds them already, but not their
+  parameters.
 - **Cleaning the store.**  A command that removes clones no lock on this
   machine names.
 
