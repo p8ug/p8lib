@@ -37,7 +37,9 @@ pipx install --force git+https://github.com/p8ug/p8lib
 is repeated.
 
 From a checkout of this repository, `uv tool install .` or `pipx install .`
-does the same.  Copying `p8lib.py` to a directory on the PATH and running
+does the same.  After a change to the checkout, `uv tool upgrade` sees
+nothing new; run `uv tool install --reinstall .` (`pipx install --force .`).
+Copying `p8lib.py` to a directory on the PATH and running
 it as `p8lib.py` works as well.
 
 ## Using libraries in a program
