@@ -552,7 +552,116 @@ class PathLibraries(Case):
         self.assertIn("library's own block", result.stderr)
         self.assertIn("a path works only on this machine", result.stderr)
         self.program("")
-        self.fails("check", expect="has no [package]")
+        self.assertIn("this project uses 0 libraries", self.ok("check").stderr)
+
+
+class Replaceable(Case):
+    def uilib(self, extra='replaceable = ["uilib_store"]\n'):
+        return self.library(
+            "uilib",
+            extra=extra,
+            files={"src/uilib_store.p8": "uilib_store {\n}\n"},
+        )
+
+    def own(self, name="uilib_store"):
+        (self.prog / "src" / "c64").mkdir(parents=True)
+        (self.prog / "src" / "c64" / f"{name}.p8").write_text("uilib_store {\n}\n")
+        (self.prog / "p8lib.toml").write_text(
+            '[targets]\nc64 = ["src/c64"]\ndefault = []\n'
+            '[dependencies]\nuilib = { path = "../libs/uilib" }\n'
+        )
+
+    def test_a_project_replaces_a_module_the_library_lists(self):
+        root = self.uilib()
+        self.own()
+        dirs = self.srcdirs("-target", "c64", "-own")
+        self.assertEqual(
+            dirs, [self.prog / "src", self.prog / "src" / "c64", root / "src"]
+        )
+        # another target of the same project keeps the library's own
+        self.assertEqual(
+            self.srcdirs("-target", "cx16", "-own"), [self.prog / "src", root / "src"]
+        )
+        self.assertIn("replace  uilib_store", self.ok("docs").stdout)
+
+    def test_not_a_module_the_library_does_not_list(self):
+        self.uilib(extra="")
+        self.own()
+        self.fails(
+            "srcdirs",
+            "-target",
+            "c64",
+            "-own",
+            expect="'uilib' does not list it as replaceable",
+        )
+
+    def test_a_library_does_not_replace_the_module_of_another(self):
+        self.uilib()
+        self.library(
+            "other",
+            extra="[merges]\nuilib_store = []\n",
+            files={"src/other.p8": "other {\n}\n"},
+        )
+        other = self.tmp / "libs" / "other"
+        (other / "src" / "uilib_store.p8").write_text("other {\n}\n")
+        self.program(
+            'other = { path = "../libs/other" }\nuilib = { path = "../libs/uilib" }\n'
+        )
+        self.fails("srcdirs", "-target", "c64", expect="a file of 'other' is named")
+
+    def test_check_says_what_a_project_replaces(self):
+        self.uilib()
+        self.own()
+        err = self.ok("check").stderr
+        self.assertIn("this project uses 1 library: uilib", err)
+        self.assertIn("src/c64/uilib_store.p8 replaces the module of 'uilib'\n", err)
+        self.assertIn("ready to build for: c64", err)
+
+    def test_check_says_for_which_targets(self):
+        self.uilib()
+        self.own()
+        (self.prog / "p8lib.toml").write_text(
+            '[targets]\nc64 = ["src/c64"]\ncx16 = []\n'
+            '[dependencies]\nuilib = { path = "../libs/uilib" }\n'
+        )
+        err = self.ok("check").stderr
+        self.assertIn("replaces the module of 'uilib' (for c64)", err)
+        self.assertIn("ready to build for: c64, cx16", err)
+
+    def test_check_refuses_what_srcdirs_would(self):
+        self.uilib(extra="[targets]\nc64 = []\n")
+        self.own()
+        (self.prog / "p8lib.toml").write_text(
+            '[targets]\nc64 = ["src/c64"]\ncx16 = []\n'
+            '[dependencies]\nuilib = { path = "../libs/uilib" }\n'
+        )
+        result = self.fails("check", expect="does not list it as replaceable")
+        self.assertIn("for c64: the module 'uilib_store' is there twice", result.stderr)
+        self.assertIn("for cx16: 'uilib' has nothing for target cx16", result.stderr)
+
+    def test_check_without_targets_looks_at_src(self):
+        self.uilib()
+        (self.prog / "src").mkdir()
+        (self.prog / "src" / "uilib_store.p8").write_text("uilib_store {\n}\n")
+        self.program('uilib = { path = "../libs/uilib" }\n')
+        err = self.ok("check").stderr
+        self.assertIn("src/uilib_store.p8 replaces the module of 'uilib'\n", err)
+        (self.prog / "src" / "uilib.p8").write_text("uilib {\n}\n")
+        self.fails("check", expect="the module 'uilib' is there twice")
+
+    def test_check_wants_the_libraries_installed(self):
+        root = self.library("one")
+        self.commit(root)
+        self.program(f'one = {{ git = "{root.as_uri()}" }}\n')
+        self.fails("check", expect='run "p8lib install"')
+
+    def test_the_library_has_the_module_it_lists(self):
+        root = self.uilib(extra='replaceable = ["uilib_nothing"]\n')
+        self.fails("check", cwd=root, expect="there is no uilib_nothing.p8")
+        (root / "p8lib.toml").write_text(
+            '[package]\nname = "uilib"\nreplaceable = "uilib_store"\n'
+        )
+        self.fails("check", cwd=root, expect="replaceable must be a list")
 
 
 class Docs(Case):

@@ -63,8 +63,12 @@ p8lib install gillham/prog8malloc@v1.0     # the tag v1.0
 Then run `p8lib install` with no arguments whenever `p8lib.toml` has
 changed, or after checking the program out somewhere new.  It fetches what
 is missing and writes `p8lib.lock`, which records the exact commit of
-every library.  Commit both files: everyone who builds the program then
-gets the same library sources.
+every library.
+
+Commit both files to the program's repository, and commit them again when
+`p8lib install owner/repo` or `p8lib update` has changed them.  Everyone
+who builds the program then gets the same library sources; without the
+lock, they get whatever is newest on that day.
 
 ### Building
 
@@ -136,6 +140,15 @@ library.
 To remove a library, take its line out of `p8lib.toml` and run `p8lib
 install`.
 
+### Checking a program
+
+`p8lib check` in a program looks at everything a build would stop on, for
+every target in the program's own `[targets]` table at once and without
+the network: that the libraries of the lock are fetched, that each has
+something for each target, and that no module is there twice.  It also
+says which modules of a library the program replaces (see "Modules a
+program may replace").
+
 ### Documentation of the libraries
 
 The libraries are kept outside the program's repository, so `p8lib docs`
@@ -177,7 +190,7 @@ library's text into the program's own files.
 | `p8lib list` | the libraries of the program: commit, Prog8 version, description, and what they merge into other blocks |
 | `p8lib docs [name ...]` | what the libraries are and where their documentation and sources are; with a name, prints that library's documentation |
 | `p8lib srcdirs -target T` | prints the directories for the compiler's `-srcdirs`; with `-own`, the project's own first |
-| `p8lib check` | for a library's author: checks the library in the current directory |
+| `p8lib check` | in a program: checks what it gets from its libraries, for every target it names; in a library: also checks the library against the rules |
 | `p8lib init [name]` | for a library's author: writes a first `p8lib.toml` |
 | `p8lib -version` | prints the version of `p8lib` |
 
@@ -222,6 +235,11 @@ library.  Without it, that is the README.
 In an existing library, `p8lib init` writes this file from what it finds
 and lists what is left to do.  `p8lib check` says whether the library
 follows the rules.
+
+Commit the library's `p8lib.toml`.  A `p8lib.lock` in a library is used
+only when the library's own demos and tests are built; `p8lib` does not
+read it when a program depends on the library, so committing it is up to
+you.
 
 ### Names
 
@@ -289,7 +307,36 @@ name, and `p8lib list` shows what each library merges.  `p8lib check`
 refuses a merge into a block that is not listed, and a subroutine in it
 that is not listed.
 
-### Releases
+### Modules a program may replace
+
+A library can leave a choice to the program as a module: its feature
+switches, or which of two implementations it uses.  The library has the
+module with the usual choice and lists it:
+
+```toml
+[package]
+name = "uilib"
+replaceable = ["uilib_editstore", "uilib_features"]
+```
+
+A program that wants another choice has a module of that name in a
+directory of its own, which `p8lib srcdirs -own` puts first, so the
+compiler takes it.  In the program's `[targets]` directory for one target,
+it replaces the module for that target alone.
+
+`p8lib check` in the program says which modules it replaces:
+
+```
+$ p8lib check
+p8lib: this project uses 2 libraries: socket, uilib
+p8lib: src/c64/uilib_editstore.p8 replaces the module of 'uilib' (for c64)
+p8lib: ready to build for: c64, cx16
+```
+
+Any other module that is there twice is refused, because the compiler
+would take the first without a message.  Only a program replaces a
+module; a library cannot replace one of another library.
+
 
 `p8lib` fetches whatever commit a program asks for, so a release is a git
 tag.  When a library stops supporting an older compiler, keep a tag for

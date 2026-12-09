@@ -300,6 +300,8 @@ strings2 = "someone/prog8strings2"
   compiler pins the tag.
 - `docs` lists the files that document the library for those who use it.
   Without it, that is the README in the library's root.
+- `replaceable` lists the library's modules that a program may have its
+  own of; see "Modules a program may replace".
 
 ### Dependencies of libraries
 
@@ -414,6 +416,53 @@ one.
 `p8lib.lock` has one entry per library, the libraries of libraries
 included: the name, the URL, what the manifest asked for and the commit.
 
+## Modules a program may replace
+
+The compiler takes a module from the first directory of `-srcdirs` that
+has it, and says nothing about a second one.  `srcdirs` therefore refuses
+a module name that is in two of the directories it prints.
+
+Libraries use that same behaviour on purpose, to leave a choice to the
+program: `uilib` has `uilib_features.p8` with its feature switches as
+constants, and `uilib_editstore.p8`, which imports one of two text stores
+(both are the block `uilib_store`, so only one can be imported).  A
+program with another choice has a module of the same name before the
+library's.
+
+A library says which modules are meant for that:
+
+```toml
+[package]
+name = "uilib"
+replaceable = ["uilib_editstore", "uilib_features"]
+```
+
+- With `-own`, a module in the project's own directories may have the
+  name of a module that the library lists; the project's directories come
+  first, so the compiler takes the project's.  Every other module that is
+  there twice is refused as before, and the message says when the library
+  does not list it.
+- Only the project replaces a module.  A library's files carry its own
+  name, so a library cannot have a module of another library, and two
+  libraries cannot replace the same one differently.
+- The library has each module it lists (`check`), so there is always a
+  choice when the program makes none.
+- `p8lib docs` shows the list, and `p8lib check` in the project says
+  which modules the project replaces and for which targets.  `srcdirs`
+  says nothing: it runs in every build.
+- Without `-own`, `p8lib` does not see the project's directories, and a
+  build line that puts them first replaces a module unseen, as before.
+
+A project's own `[targets]` directory replaces a module for that target
+alone: a program with `src/c64/uilib_editstore.p8` keeps the library's
+module on the CX16.
+
+Considered and left out: features that the program names in its
+dependency (`uilib = { ..., features = ["pagestore"] }`) and the library
+maps to directories.  That chooses between files of the library but cannot
+carry a file of the program, like its own switches, and it would need a
+form per target.
+
 ## Documentation of the libraries
 
 A library's files are in the store, outside the program's repository.
@@ -453,7 +502,7 @@ notes for agents lists that file in `docs` like any other.
 | `p8lib list` | the libraries of the project, with commit, description and merges |
 | `p8lib docs [name ...]` | what the libraries are and where their documentation and sources are; with a name, that library's documentation |
 | `p8lib srcdirs -target T [-own]` | the directories, as above |
-| `p8lib check` | the checks of "Names" on the library in the current directory, for its author |
+| `p8lib check` | in a library: the checks of "Names" on the library in the current directory, for its author.  In any project with libraries: what `srcdirs -own` would refuse, for every target in the project's own `[targets]`, and which modules the project replaces |
 | `p8lib init [name]` | writes a first `p8lib.toml` for the library in the current directory, for an author who brings an existing library to `p8lib`: the name from the one module in `src/` or from the directory, `[targets]` from the directories under `src/`.  It then says what `p8lib check` would refuse |
 
 | `p8lib install owner/repo` | fetches the library, asks it its name, adds the line to `[dependencies]` of `p8lib.toml` (a new file when there is none), and installs.  A git URL in place of `owner/repo`, and `-tag`, `-branch` or `-rev`, as in the manifest |

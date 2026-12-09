@@ -324,6 +324,14 @@ def contained(root: Path, rel: str, file: bool = False) -> Path:
     return path
 
 
+def replaceable(manifest: Manifest) -> list[str]:
+    """The modules of a library that a program may put its own in place of."""
+    listed = manifest.package.get("replaceable", [])
+    if not isinstance(listed, list) or not all(isinstance(n, str) for n in listed):
+        raise P8Error("[package] replaceable must be a list of module names")
+    return listed
+
+
 READMES = ("readme.md", "readme.txt", "readme")
 
 
@@ -464,8 +472,10 @@ def check_library(manifest: Manifest, published: bool = False) -> list[str]:
             except P8Error as error:
                 problems.append(f"[targets] {key}: {error}")
 
+    found = set()
     for directory in dict.fromkeys(dirs):
         for source in sorted(directory.glob("*.p8")):
+            found.add(source.stem)
             shown = source.relative_to(manifest.dir.resolve()).as_posix()
             if not own_name(source.stem, name):
                 problems.append(
@@ -476,6 +486,16 @@ def check_library(manifest: Manifest, published: bool = False) -> list[str]:
                     f"{shown}: '{source.stem}' is a module in a compiler's library"
                 )
             problems += block_problems(source, shown, name, manifest.merges)
+
+    try:
+        for module in replaceable(manifest):
+            if module not in found:
+                problems.append(
+                    f"[package] replaceable: there is no {module}.p8 in the library; "
+                    "a module that a program may replace has one to replace"
+                )
+    except P8Error as error:
+        problems.append(str(error))
 
     try:
         doc_files(manifest)
@@ -1046,6 +1066,14 @@ def docs_index(lib: Lib) -> list[str]:
     )
     if lib.manifest.merge_names():
         row("merges", [", ".join(lib.manifest.merge_names())])
+    if replaceable(lib.manifest):
+        row(
+            "replace",
+            [
+                ", ".join(replaceable(lib.manifest))
+                + "  (modules a program may put its own in place of)"
+            ],
+        )
     return lines
 
 
@@ -1091,46 +1119,132 @@ def cmd_docs(args) -> None:
     print("\n".join(out))
 
 
-def cmd_srcdirs(args) -> None:
-    manifest, _, lock = load(args)
-    keys = target_keys(args.target, args.as_name, args.cpu)
-    libs = resolve(manifest, lock, online=False)
-    dirs: list[Path] = []
-    if args.own:  # the project's own src/ and target directories
-        own = Lib(
-            manifest.name if isinstance(manifest.name, str) else "this project",
-            manifest.dir,
-            manifest,
-            None,
-            None,
-        )
-        dirs.extend(dirs_for(own, keys, args.target))
-    for lib in libs.values():
-        dirs.extend(dirs_for(lib, keys, args.target))
-    dirs = list(dict.fromkeys(dirs))
+def own_lib(manifest: Manifest) -> Lib:
+    """The project itself, as what gives its own directories."""
+    name = manifest.name if isinstance(manifest.name, str) else "this project"
+    return Lib(name, manifest.dir, manifest, None, None)
+
+
+def check_modules(owner: dict) -> list[tuple[Path, Lib]]:
+    """Refuses a module that is twice in directories given to the compiler
+    together.  owner: the library each directory is of, None for the
+    project's own, in the order of -srcdirs.  Gives the project's modules
+    that are there in place of one a library lets a program replace."""
     modules: dict[str, Path] = {}
-    for directory in dirs:
+    replaced: list[tuple[Path, Lib]] = []
+    for directory, lib in owner.items():
         if os.pathsep in str(directory):
             raise P8Error(
                 f"{directory} has a '{os.pathsep}' in it and cannot be in -srcdirs"
             )
         for source in sorted(directory.glob("*.p8")):
-            if source.stem in modules:
-                raise P8Error(
-                    f"the module '{source.stem}' is there twice, and the compiler would take the "
-                    f"first without a message:\n  {modules[source.stem]}\n  {source}"
+            name = source.stem
+            if name not in modules:
+                modules[name] = source
+                continue
+            # the project's own module in place of one that a library lets
+            # a program replace: the compiler takes the first, as intended
+            first = modules[name]
+            why = ""
+            if owner[first.parent] is None and lib and (first, lib) not in replaced:
+                if name in replaceable(lib.manifest):
+                    replaced.append((first, lib))
+                    continue
+                why = (
+                    f"\n'{lib.name}' does not list it as replaceable, so a project "
+                    "cannot have a module of that name"
                 )
-            modules[source.stem] = source
-    print(os.pathsep.join(map(str, dirs)))
+            raise P8Error(
+                f"the module '{name}' is there twice, and the compiler would take the "
+                f"first without a message:\n  {first}\n  {source}{why}"
+            )
+    return replaced
+
+
+def source_dirs(
+    manifest: Manifest, libs: dict, keys: list[str], target: str, own: bool
+) -> dict:
+    """The directories for a target, in the order of -srcdirs, each with
+    the library it is of (None: the project's own)."""
+    owner: dict[Path, Lib | None] = {}
+    if own:  # the project's own src/ and target directories
+        owner.update(dict.fromkeys(dirs_for(own_lib(manifest), keys, target)))
+    for lib in libs.values():
+        for directory in dirs_for(lib, keys, target):
+            owner.setdefault(directory, lib)
+    return owner
+
+
+def cmd_srcdirs(args) -> None:
+    manifest, _, lock = load(args)
+    keys = target_keys(args.target, args.as_name, args.cpu)
+    libs = resolve(manifest, lock, online=False)
+    owner = source_dirs(manifest, libs, keys, args.target, args.own)
+    check_modules(owner)
+    print(os.pathsep.join(map(str, owner)))
+
+
+def check_project(manifest: Manifest) -> None:
+    """check for what a project gets from its libraries: that they are
+    there, that they have something for each target of the project, and
+    that no module is there twice.  Says which modules the project
+    replaces."""
+
+    def say(text: str) -> None:
+        print(f"p8lib: {text}", file=sys.stderr)
+
+    libs = resolve(manifest, read_lock(manifest.dir / LOCK), online=False)
+    count = f"{len(libs)} librar{'y' if len(libs) == 1 else 'ies'}"
+    say(f"this project uses {count}{': ' if libs else ''}{', '.join(libs)}")
+
+    targets = [
+        key
+        for key, value in manifest.targets.items()
+        if known_target(key) and value is not False
+    ]
+    problems: list[str] = []
+    replaced: dict[tuple[Path, str], list[str]] = {}
+    for target in targets:
+        try:
+            owner = source_dirs(manifest, libs, target_keys(target), target, True)
+            for source, lib in check_modules(owner):
+                replaced.setdefault((source, lib.name), []).append(target)
+        except P8Error as error:
+            problems.append(f"for {target}: {error}")
+    if not targets:  # what is the same for every target: src/ everywhere
+        owner = {}
+        if (manifest.dir / "src").is_dir():
+            owner[(manifest.dir / "src").resolve()] = None
+        for lib in libs.values():
+            owner.setdefault((lib.dir / "src").resolve(), lib)
+        try:
+            for source, lib in check_modules(owner):
+                replaced.setdefault((source, lib.name), []).append("")
+        except P8Error as error:
+            problems.append(str(error))
+
+    root = manifest.dir.resolve()
+    for (source, name), where in replaced.items():
+        shown = source.relative_to(root).as_posix()
+        every = not targets or len(where) == len(targets)
+        only = "" if every else f" (for {', '.join(where)})"
+        say(f"{shown} replaces the module of '{name}'{only}")
+    if problems:
+        raise P8Error(
+            f"{manifest.path}:\n"
+            + "\n".join("  " + p.replace("\n", "\n  ") for p in problems)
+        )
+    if targets:
+        say(f"ready to build for: {', '.join(targets)}")
+    else:
+        say(
+            'nothing wrong in src/; "p8lib srcdirs -target NAME" says whether '
+            "the libraries have something for a target"
+        )
 
 
 def cmd_check(args) -> None:
     manifest = Manifest(find_manifest(args.manifest))
-    if not manifest.package:
-        raise P8Error(
-            f'{manifest.path} has no [package]; "p8lib check" is for a library'
-        )
-    problems = check_library(manifest, published=True)
     known_keys = set(PARENT) | set(CPU) | set(CPU_FALLBACK) | {"default"}
     for key in manifest.targets:
         if key not in known_keys:
@@ -1138,9 +1252,20 @@ def cmd_check(args) -> None:
                 f"p8lib: note: [targets] {key} is not a target, family or CPU that p8lib knows",
                 file=sys.stderr,
             )
-    if problems:
-        raise P8Error(f"{manifest.path}:\n" + "\n".join(f"  {p}" for p in problems))
-    print(f"p8lib: '{manifest.name}' follows the rules", file=sys.stderr)
+    if manifest.package:
+        problems = check_library(manifest, published=True)
+        if problems:
+            raise P8Error(f"{manifest.path}:\n" + "\n".join(f"  {p}" for p in problems))
+        print(f"p8lib: '{manifest.name}' follows the rules", file=sys.stderr)
+        if not manifest.deps:
+            return
+        if not (manifest.dir / LOCK).is_file():
+            print(
+                'p8lib: note: its libraries are not checked; run "p8lib install" first',
+                file=sys.stderr,
+            )
+            return
+    check_project(manifest)
 
 
 def guess_name(directory: Path) -> str:
@@ -1299,7 +1424,8 @@ def build_parser() -> argparse.ArgumentParser:
     command(
         "check",
         cmd_check,
-        "check the library in the current directory against the rules",
+        "check the library in the current directory against the rules, and "
+        "what a project gets from its libraries",
     )
     text = f"write a first {MANIFEST} for the library in the current directory"
     init = commands.add_parser("init", help=text, description=text, allow_abbrev=False)
