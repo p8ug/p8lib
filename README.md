@@ -185,7 +185,7 @@ library's text into the program's own files.
 | Command | What it does |
 |---|---|
 | `p8lib install` | fetches the libraries of `p8lib.toml` and brings `p8lib.lock` up to date |
-| `p8lib install owner/repo[@tag]` | adds a library to `p8lib.toml` first; also takes a git URL, and `-tag`, `-branch` or `-rev` |
+| `p8lib install owner/repo[@tag]` | adds a library to `p8lib.toml` first; also takes a git URL, and `-tag`, `-branch` or `-rev`; with `-dev`, adds it to `[dev-dependencies]` |
 | `p8lib update [name ...]` | moves the lock to the newest commits the manifest allows |
 | `p8lib list` | the libraries of the program: commit, Prog8 version, description, and what they merge into other blocks |
 | `p8lib docs [name ...]` | what the libraries are and where their documentation and sources are; with a name, prints that library's documentation |
@@ -235,6 +235,18 @@ library.  Without it, that is the README.
 In an existing library, `p8lib init` writes this file from what it finds
 and lists what is left to do.  `p8lib check` says whether the library
 follows the rules.
+
+A library that its own demos and tests need, and its users do not, goes in
+`[dev-dependencies]`:
+
+```toml
+[dev-dependencies]
+oscii = "p8ug/prog8oscii"       # for demo/oscii.p8 only
+```
+
+It is fetched and given to the compiler when you work in the library's own
+repository, and left alone when a program depends on the library.  `p8lib
+install owner/repo -dev` writes the line.
 
 Commit the library's `p8lib.toml`.  A `p8lib.lock` in a library is used
 only when the library's own demos and tests are built; `p8lib` does not
@@ -288,8 +300,17 @@ default = []                        # everything else: src/ alone
 ```
 
 A library with no `[targets]` table is the same everywhere.  One that has
-the table and no matching key does not support the target, and `p8lib
-srcdirs` says so.
+the table and no matching key, or `false`, does not support the target.
+`p8lib srcdirs` leaves such a library out and says so:
+
+```
+p8lib: note: 'oscii' has nothing for target cx16 (tried: cx16, 65c02, 6502, default); it is left out
+```
+
+The build goes on, so a program for several machines can use a library on
+the ones it is for.  A program that imports the library on the others gets
+the compiler's error for the import.  `p8lib check` shows it for every
+target of the program: `ready to build for: c64, cx16 (without oscii)`.
 
 ### Changing a block of someone else
 

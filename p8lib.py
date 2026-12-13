@@ -131,6 +131,10 @@ class P8Error(Exception):
     """Something the user has to fix; the text goes to standard error."""
 
 
+class Unsupported(P8Error):
+    """A library has nothing for a target."""
+
+
 def known_target(name: str) -> bool:
     return name in PARENT or name in CPU
 
@@ -251,6 +255,9 @@ def parse_dep(name: str, value) -> Dep:
     return Dep(name, "git", url=value["git"], ref=refs)
 
 
+DEV_TABLE = "dev-dependencies"
+
+
 class Manifest:
     """A p8lib.toml as it is written.  Only [dependencies] is checked here;
     check_library() does the rest for a library."""
@@ -270,12 +277,25 @@ class Manifest:
         self.package = self._table(data, "package")
         self.targets = self._table(data, "targets")
         self.merges = self._table(data, "merges")
+        # dev_deps: for the project's own demos and tests.  They are read
+        # from the manifest of the project itself, never from a library's.
         self.deps: list[Dep] = []
-        for name, value in self._table(data, "dependencies").items():
-            try:
-                self.deps.append(parse_dep(name, value))
-            except P8Error as error:
-                raise P8Error(f"{path}: [dependencies] {error}") from None
+        self.dev_deps: list[Dep] = []
+        for table, deps in (
+            ("dependencies", self.deps),
+            (DEV_TABLE, self.dev_deps),
+        ):
+            for name, value in self._table(data, table).items():
+                try:
+                    deps.append(parse_dep(name, value))
+                except P8Error as error:
+                    raise P8Error(f"{path}: [{table}] {error}") from None
+        for dep in self.dev_deps:
+            if any(dep.name == other.name for other in self.deps):
+                raise P8Error(
+                    f"{path}: '{dep.name}' is in [dependencies] and in [{DEV_TABLE}]; "
+                    "keep it in one"
+                )
 
     def _table(self, data: dict, key: str) -> dict:
         value = data.get(key, {})
@@ -652,6 +672,7 @@ class Lib:
     dep: Dep
     commit: str | None  # None for a path
     wanted_by: list = field(default_factory=list)  # (who, Dep)
+    dev: bool = False  # only the project's [dev-dependencies] lead to it
 
 
 EVERYTHING = object()
@@ -731,7 +752,7 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
         return remote_commit(dep)
 
     libs: dict[str, Lib] = {}
-    queue = [(dep, "the program") for dep in root.deps]
+    queue = [(dep, "the program") for dep in root.deps + root.dev_deps]
     while queue:
         dep, who = queue.pop(0)
         from_program = who == "the program"
@@ -796,6 +817,15 @@ def resolve(root: Manifest, lock: dict, online: bool, relock=None) -> dict[str, 
         libs[dep.name] = Lib(dep.name, directory, manifest, dep, commit, [(who, dep)])
         queue.extend((sub, f"'{dep.name}'") for sub in manifest.deps)
 
+    needed, walk = set(), [dep.name for dep in root.deps]
+    while walk:
+        name = walk.pop()
+        if name not in needed:
+            needed.add(name)
+            walk.extend(dep.name for dep in libs[name].manifest.deps)
+    for lib in libs.values():
+        lib.dev = lib.name not in needed
+
     merged: dict[str, str] = {}
     for lib in libs.values():
         for item in lib.manifest.merge_names():
@@ -815,14 +845,16 @@ def dirs_for(lib: Lib, keys: list[str], target: str) -> list[Path]:
             if key in lib.manifest.targets:
                 rels = lib.manifest.targets[key]
                 if rels is False:
-                    raise P8Error(f"'{lib.name}' is not for {key} (target {target})")
+                    raise Unsupported(
+                        f"'{lib.name}' is not for {key} (target {target})"
+                    )
                 if not isinstance(rels, list):
                     raise P8Error(
                         f"'{lib.name}': [targets] {key} must be a list of directories or false"
                     )
                 break
         else:
-            raise P8Error(
+            raise Unsupported(
                 f"'{lib.name}' has nothing for target {target} (tried: {', '.join(keys)})"
             )
     try:
@@ -863,22 +895,23 @@ def dependency_line(name: str, spec: str, ref: dict) -> tuple[str, Dep]:
     return f"{name} = {written}", parse_dep(name, value)
 
 
-def with_dependency(text: str, line: str) -> str:
-    """The text of a manifest with one more line in [dependencies]."""
+def with_dependency(text: str, line: str, table: str = "dependencies") -> str:
+    """The text of a manifest with one more line in [dependencies], or in
+    the table named."""
     lines = text.splitlines()
     header = re.compile(r"\s*\[")
     start = next(
         (
             i
             for i, l in enumerate(lines)
-            if re.fullmatch(r"\s*\[dependencies\]\s*(#.*)?", l)
+            if re.fullmatch(rf"\s*\[{re.escape(table)}\]\s*(#.*)?", l)
         ),
         None,
     )
     if start is None:
         if lines and lines[-1].strip():
             lines.append("")
-        lines += ["[dependencies]", line]
+        lines += [f"[{table}]", line]
     else:
         end = next(
             (i for i in range(start + 1, len(lines)) if header.match(lines[i])),
@@ -917,22 +950,25 @@ def add_dependency(args) -> tuple[Manifest, str]:
         raise P8Error(
             f"the {MANIFEST} in {probe.describe()} has no usable [package] name"
         )
-    if any(dep.name == name for dep in before.deps):
+    if any(dep.name == name for dep in before.deps + before.dev_deps):
         raise P8Error(
             f"'{name}' is in {path} already; edit it there, or run \"p8lib update {name}\""
         )
 
     line, dep = dependency_line(name, args.library, ref)
-    new_text = with_dependency(text, line)
+    table = DEV_TABLE if args.dev else "dependencies"
+    new_text = with_dependency(text, line, table)
     try:
         after = Manifest(path, new_text)
     except P8Error:
         after = None
-    if after is None or after.deps != before.deps + [
-        dep
-    ]:  # a manifest this cannot add a line to
+    expected = (before.deps, before.dev_deps + [dep])
+    if not args.dev:
+        expected = (before.deps + [dep], before.dev_deps)
+    # a manifest this cannot add a line to
+    if after is None or (after.deps, after.dev_deps) != expected:
         raise P8Error(
-            f"cannot add to [dependencies] of {path}; add this line by hand:\n  {line}"
+            f"cannot add to [{table}] of {path}; add this line by hand:\n  {line}"
         )
     print(f"p8lib: {path.name}: {line}", file=sys.stderr)
     return after, new_text
@@ -940,9 +976,10 @@ def add_dependency(args) -> tuple[Manifest, str]:
 
 def cmd_install(args) -> None:
     if not args.library:
-        if args.tag or args.branch or args.rev:
+        if args.tag or args.branch or args.rev or args.dev:
             raise P8Error(
-                "-tag, -branch and -rev go with a library: p8lib install owner/repo -tag v1.0"
+                "-tag, -branch, -rev and -dev go with a library: "
+                "p8lib install owner/repo -tag v1.0"
             )
         manifest, lock_path, lock = load(args)
         new_text = None
@@ -959,7 +996,7 @@ def cmd_install(args) -> None:
         file=sys.stderr,
     )
     if new_text is not None:
-        added = manifest.deps[-1].name
+        added = (manifest.dev_deps if args.dev else manifest.deps)[-1].name
         print(
             f'p8lib: its documentation: "p8lib docs {added}".  For a coding agent, '
             f"say in the project's AGENTS.md or CLAUDE.md:\n  {AGENT_HINT}",
@@ -1021,6 +1058,7 @@ def cmd_list(args) -> None:
         print(
             f"{lib.name.ljust(width)}  {where.ljust(10)}  {versions[lib.name].ljust(vwidth)}  "
             f"{lib.manifest.package.get('description', '')}".rstrip()
+            + ("  (dev)" if lib.dev else "")
         )
         if lib.manifest.merge_names():
             print(f"{''.ljust(width)}  merges: {', '.join(lib.manifest.merge_names())}")
@@ -1048,6 +1086,8 @@ def docs_index(lib: Lib) -> list[str]:
         row("from", [f"a directory on this machine: {lib.dir}"])
     if prog8_of(lib.manifest):
         row("prog8", [prog8_of(lib.manifest)])
+    if lib.dev:
+        row("dev", [f"in [{DEV_TABLE}]: for this project's own demos and tests"])
     root = lib.dir.resolve()
     modules = sorted(p.stem for p in (root / "src").glob("*.p8"))
     row("import", [f"%import {m}" for m in modules])
@@ -1163,24 +1203,33 @@ def check_modules(owner: dict) -> list[tuple[Path, Lib]]:
 
 def source_dirs(
     manifest: Manifest, libs: dict, keys: list[str], target: str, own: bool
-) -> dict:
+) -> tuple[dict, list]:
     """The directories for a target, in the order of -srcdirs, each with
-    the library it is of (None: the project's own)."""
+    the library it is of (None: the project's own); and the libraries that
+    have nothing for the target, which are left out, each with why."""
     owner: dict[Path, Lib | None] = {}
     if own:  # the project's own src/ and target directories
         owner.update(dict.fromkeys(dirs_for(own_lib(manifest), keys, target)))
+    left_out = []
     for lib in libs.values():
-        for directory in dirs_for(lib, keys, target):
-            owner.setdefault(directory, lib)
-    return owner
+        try:
+            for directory in dirs_for(lib, keys, target):
+                owner.setdefault(directory, lib)
+        except Unsupported as error:
+            left_out.append((lib, str(error)))
+    return owner, left_out
 
 
 def cmd_srcdirs(args) -> None:
     manifest, _, lock = load(args)
     keys = target_keys(args.target, args.as_name, args.cpu)
     libs = resolve(manifest, lock, online=False)
-    owner = source_dirs(manifest, libs, keys, args.target, args.own)
+    owner, left_out = source_dirs(manifest, libs, keys, args.target, args.own)
     check_modules(owner)
+    # a library that is left out is said: a program that imports it gets the
+    # compiler's error after this, and one that only merges would get none
+    for _, why in left_out:
+        print(f"p8lib: note: {why}; it is left out", file=sys.stderr)
     print(os.pathsep.join(map(str, owner)))
 
 
@@ -1195,7 +1244,8 @@ def check_project(manifest: Manifest) -> None:
 
     libs = resolve(manifest, read_lock(manifest.dir / LOCK), online=False)
     count = f"{len(libs)} librar{'y' if len(libs) == 1 else 'ies'}"
-    say(f"this project uses {count}{': ' if libs else ''}{', '.join(libs)}")
+    names = [name + (" (dev)" if lib.dev else "") for name, lib in libs.items()]
+    say(f"this project uses {count}{': ' if libs else ''}{', '.join(names)}")
 
     targets = [
         key
@@ -1204,11 +1254,16 @@ def check_project(manifest: Manifest) -> None:
     ]
     problems: list[str] = []
     replaced: dict[tuple[Path, str], list[str]] = {}
+    ready = []
     for target in targets:
         try:
-            owner = source_dirs(manifest, libs, target_keys(target), target, True)
+            owner, left_out = source_dirs(
+                manifest, libs, target_keys(target), target, True
+            )
             for source, lib in check_modules(owner):
                 replaced.setdefault((source, lib.name), []).append(target)
+            without = ", ".join(lib.name for lib, _ in left_out)
+            ready.append(target + (f" (without {without})" if without else ""))
         except P8Error as error:
             problems.append(f"for {target}: {error}")
     if not targets:  # what is the same for every target: src/ everywhere
@@ -1235,7 +1290,7 @@ def check_project(manifest: Manifest) -> None:
             + "\n".join("  " + p.replace("\n", "\n  ") for p in problems)
         )
     if targets:
-        say(f"ready to build for: {', '.join(targets)}")
+        say(f"ready to build for: {', '.join(ready)}")
     else:
         say(
             'nothing wrong in src/; "p8lib srcdirs -target NAME" says whether '
@@ -1257,7 +1312,7 @@ def cmd_check(args) -> None:
         if problems:
             raise P8Error(f"{manifest.path}:\n" + "\n".join(f"  {p}" for p in problems))
         print(f"p8lib: '{manifest.name}' follows the rules", file=sys.stderr)
-        if not manifest.deps:
+        if not manifest.deps and not manifest.dev_deps:
             return
         if not (manifest.dir / LOCK).is_file():
             print(
@@ -1378,6 +1433,13 @@ def build_parser() -> argparse.ArgumentParser:
             metavar=ref.upper(),
             help=f"the {ref} of the library to add",
         )
+    install.add_argument(
+        "-dev",
+        "--dev",
+        action="store_true",
+        help=f"add it to [{DEV_TABLE}]: for this project's own demos and tests, "
+        "not for those who use this project as a library",
+    )
     update = command(
         "update", cmd_update, "move the lock to the newest commits the manifest allows"
     )

@@ -309,6 +309,18 @@ A library's own dependencies are fetched too, so a program lists only what
 it imports itself.  The result is one flat set of libraries, one of each
 name, and the lock records all of them.
 
+A library that a project needs for its own demos and tests, and its users
+do not, is in `[dev-dependencies]`, which has the forms of
+`[dependencies]`.  The table is read from the manifest of the project that
+`p8lib` is run in, and never from a library's: in `uilib`'s repository,
+`oscii` is fetched, locked and given to the compiler for `uilib`'s demo; a
+program that depends on `uilib` gets neither `oscii` nor what `oscii`
+needs.  Nothing a stranger's manifest says is read from the table, so a
+`path` or a URL that is not https is as acceptable there as in a program.
+A name is in one of the two tables.  `list`, `docs` and `check` mark a
+library that only `[dev-dependencies]` leads to.  `p8lib install
+owner/repo -dev` writes the line there.
+
 When the program and a library, or two libraries, ask for the same name
 from different repositories or at different commits, `p8lib install`
 stops and names who asks for what.  There is no rule that picks one.  A
@@ -343,8 +355,26 @@ directory for a family or for a CPU.  The lookup tries these keys of
 4. `default`.
 
 A library with no `[targets]` table is the same everywhere and gives only
-`src/`.  A library that has the table and no key that matches does not
-support the target, and `srcdirs` says so.
+`src/`.  A library that has the table and no key that matches, or `false`
+for the key that does, does not support the target.
+
+`srcdirs` leaves such a library out, says so on standard error, and goes
+on.  A program for several machines uses a library on the ones the library
+is for: a font for the C64 in a program that is also built for the CX16.
+Stopping there would refuse that program for the CX16, where it does not
+import the library.  A program that does import it gets the compiler's
+error for the import, after the note that explains it.
+
+The note is not left out, although `srcdirs` runs in every build: a
+library that only merges into a block of someone else would go missing
+with no error from the compiler at all.  `p8lib check` shows the same for
+every target of the project (`cx16 (without oscii)`).  The project's own
+directories are another matter: `srcdirs -own` for a target the project's
+own `[targets]` has nothing for is an error.
+
+Later, if the note is in the way: a list of targets on the dependency
+(`oscii = { ..., targets = ["c64"] }`), which would say that the program
+knows.
 
 The first key decides alone.  A library with code for the C64 on top of
 code for every 6502 writes both: `c64 = ["src/6502", "src/c64"]`.
@@ -505,7 +535,7 @@ notes for agents lists that file in `docs` like any other.
 | `p8lib check` | in a library: the checks of "Names" on the library in the current directory, for its author.  In any project with libraries: what `srcdirs -own` would refuse, for every target in the project's own `[targets]`, and which modules the project replaces |
 | `p8lib init [name]` | writes a first `p8lib.toml` for the library in the current directory, for an author who brings an existing library to `p8lib`: the name from the one module in `src/` or from the directory, `[targets]` from the directories under `src/`.  It then says what `p8lib check` would refuse |
 
-| `p8lib install owner/repo` | fetches the library, asks it its name, adds the line to `[dependencies]` of `p8lib.toml` (a new file when there is none), and installs.  A git URL in place of `owner/repo`, and `-tag`, `-branch` or `-rev`, as in the manifest |
+| `p8lib install owner/repo` | fetches the library, asks it its name, adds the line to `[dependencies]` of `p8lib.toml` (a new file when there is none), and installs.  A git URL in place of `owner/repo`, and `-tag`, `-branch` or `-rev`, as in the manifest.  With `-dev` the line goes to `[dev-dependencies]` |
 
 `p8lib -version` prints the version of `p8lib`.
 

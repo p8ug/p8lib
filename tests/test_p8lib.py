@@ -408,7 +408,14 @@ class PathLibraries(Case):
             self.srcdirs("-target", "mine", "-as", "c64"),
             [lib / "src", lib / "src/c64"],
         )
-        self.fails("srcdirs", "-target", "coco2", expect="has nothing for target coco2")
+        # a library with nothing for the target is left out, and said
+        result = self.ok("srcdirs", "-target", "coco2")
+        self.assertEqual(result.stdout, "\n")
+        self.assertIn(
+            "note: 'regex' has nothing for target coco2 (tried: coco2, coco, 6809, "
+            "default); it is left out",
+            result.stderr,
+        )
         self.fails("srcdirs", "-target", "mine", expect="unknown target")
 
     def test_manifest_option_and_search_upwards(self):
@@ -431,16 +438,15 @@ class PathLibraries(Case):
         lib = self.library("nmos", "[targets]\n6502 = []\n65c02 = false\n")
         self.program(self.path_dep("nmos", lib))
         self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src"])
-        self.fails("srcdirs", "-target", "cx16", expect="'nmos' is not for 65c02")
-        self.fails("srcdirs", "-target", "mega65", expect="'nmos' is not for 65c02")
-        self.fails(
-            "srcdirs",
-            "-target",
-            "w65c816sxb",
-            "-cpu",
-            "65816",
-            expect="'nmos' is not for 65c02",
-        )
+        for args in (
+            ("-target", "cx16"),
+            ("-target", "mega65"),
+            ("-target", "w65c816sxb", "-cpu", "65816"),
+        ):
+            result = self.ok("srcdirs", *args)
+            self.assertEqual(result.stdout, "\n")
+            self.assertIn("note: 'nmos' is not for 65c02", result.stderr)
+            self.assertIn("it is left out", result.stderr)
         self.assertEqual(
             self.srcdirs("-target", "mega65", "-cpu", "6502"), [lib / "src"]
         )
@@ -637,7 +643,27 @@ class Replaceable(Case):
         )
         result = self.fails("check", expect="does not list it as replaceable")
         self.assertIn("for c64: the module 'uilib_store' is there twice", result.stderr)
-        self.assertIn("for cx16: 'uilib' has nothing for target cx16", result.stderr)
+
+    def test_check_says_which_libraries_a_target_is_without(self):
+        self.uilib(extra="[targets]\nc64 = []\n")
+        (self.prog / "src").mkdir()
+        (self.prog / "p8lib.toml").write_text(
+            "[targets]\nc64 = []\ncx16 = []\n"
+            '[dependencies]\nuilib = { path = "../libs/uilib" }\n'
+        )
+        err = self.ok("check").stderr
+        self.assertIn("ready to build for: c64, cx16 (without uilib)", err)
+
+    def test_the_project_itself_has_to_have_the_target(self):
+        self.uilib()
+        self.own()
+        (self.prog / "p8lib.toml").write_text(
+            '[targets]\nc64 = ["src/c64"]\n'
+            '[dependencies]\nuilib = { path = "../libs/uilib" }\n'
+        )
+        self.fails(
+            "srcdirs", "-target", "cx16", "-own", expect="has nothing for target cx16"
+        )
 
     def test_check_without_targets_looks_at_src(self):
         self.uilib()
@@ -662,6 +688,76 @@ class Replaceable(Case):
             '[package]\nname = "uilib"\nreplaceable = "uilib_store"\n'
         )
         self.fails("check", cwd=root, expect="replaceable must be a list")
+
+
+class DevDependencies(Case):
+    def libraries(self):
+        """uilib needs oscii for its demos only, and oscii needs args for its."""
+        args = self.library("args")
+        self.commit(args)
+        oscii = self.library(
+            "oscii", extra=f"[dev-dependencies]\n{self.git_dep('args', args)}"
+        )
+        self.commit(oscii)
+        uilib = self.library(
+            "uilib", extra=f"[dev-dependencies]\n{self.git_dep('oscii', oscii)}"
+        )
+        self.commit(uilib)
+        return args, oscii, uilib
+
+    def test_only_the_project_itself_gets_them(self):
+        args, oscii, uilib = self.libraries()
+        # in uilib: oscii for the demo, and not what oscii's demos want
+        self.ok("install", cwd=uilib)
+        lock = json.loads((uilib / "p8lib.lock").read_text())["libraries"]
+        self.assertEqual(list(lock), ["oscii"])
+        line = self.ok("srcdirs", "-target", "c64", "-own", cwd=uilib).stdout
+        self.assertEqual(line.count(os.pathsep), 1)
+        self.assertIn("oscii (dev)", self.ok("check", cwd=uilib).stderr)
+        self.assertIn("(dev)", self.ok("list", cwd=uilib).stdout)
+        self.assertIn("[dev-dependencies]", self.ok("docs", cwd=uilib).stdout)
+        # a program that uses uilib gets neither
+        self.program(self.git_dep("uilib", uilib))
+        self.ok("install")
+        lock = json.loads((self.prog / "p8lib.lock").read_text())["libraries"]
+        self.assertEqual(list(lock), ["uilib"])
+        self.assertNotIn("(dev)", self.ok("list").stdout)
+
+    def test_a_library_in_both_ways_is_not_dev(self):
+        one = self.library("one")
+        two = self.library("two", extra=f"[dependencies]\n{self.path_dep('one', one)}")
+        (self.prog / "p8lib.toml").write_text(
+            f"[dependencies]\n{self.path_dep('one', one)}"
+            f"[dev-dependencies]\n{self.path_dep('two', two)}"
+        )
+        out = self.ok("list").stdout.splitlines()
+        self.assertNotIn("(dev)", out[0])
+        self.assertIn("(dev)", out[1])
+
+    def test_a_name_is_in_one_table(self):
+        one = self.library("one")
+        (self.prog / "p8lib.toml").write_text(
+            f"[dependencies]\n{self.path_dep('one', one)}"
+            f"[dev-dependencies]\n{self.path_dep('one', one)}"
+        )
+        self.fails("list", expect="is in [dependencies] and in [dev-dependencies]")
+
+    def test_install_dev_writes_the_table(self):
+        one = self.library("one")
+        self.commit(one)
+        two = self.library("two")
+        self.commit(two)
+        self.program("")
+        self.ok("install", one.as_uri(), "-dev")
+        self.ok("install", two.as_uri(), "-dev")
+        self.assertEqual(
+            (self.prog / "p8lib.toml").read_text(),
+            "[dependencies]\n\n[dev-dependencies]\n"
+            f'one = {{ git = "{one.as_uri()}" }}\n'
+            f'two = {{ git = "{two.as_uri()}" }}\n',
+        )
+        self.fails("install", one.as_uri(), expect="'one' is in")
+        self.fails("install", "-dev", expect="go with a library")
 
 
 class Docs(Case):
