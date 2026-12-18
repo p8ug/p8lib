@@ -345,10 +345,10 @@ class PathLibraries(Case):
         (self.prog / "src/c64").mkdir(parents=True)
         (self.prog / "src/main.p8").write_text("main { }\n")
         self.program(self.path_dep("regex", lib))
-        self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src", lib / "src/c64"])
+        self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src/c64", lib / "src"])
         self.assertEqual(
             self.srcdirs("-target", "c64", "-own"),
-            [self.prog / "src", lib / "src", lib / "src/c64"],
+            [self.prog / "src", lib / "src/c64", lib / "src"],
         )
         (self.prog / "p8lib.toml").write_text(
             '[targets]\nc64 = ["src/c64"]\ndefault = []\n[dependencies]\n'
@@ -356,7 +356,7 @@ class PathLibraries(Case):
         )
         self.assertEqual(
             self.srcdirs("-target", "c64", "-own"),
-            [self.prog / "src", self.prog / "src/c64", lib / "src", lib / "src/c64"],
+            [self.prog / "src/c64", self.prog / "src", lib / "src/c64", lib / "src"],
         )
         self.assertEqual(
             self.srcdirs("-target", "cx16", "--own"), [self.prog / "src", lib / "src"]
@@ -364,11 +364,15 @@ class PathLibraries(Case):
         # a library builds its own demo the same way, with no dependencies at all
         self.assertEqual(
             self.ok("srcdirs", "-target", "c64", "-own", cwd=lib).stdout,
-            os.pathsep.join([str(lib / "src"), str(lib / "src/c64")]) + "\n",
+            os.pathsep.join([str(lib / "src/c64"), str(lib / "src")]) + "\n",
         )
         shutil.rmtree(self.prog / "src")
         self.fails(
-            "srcdirs", "-target", "c64", "-own", expect="directory 'src' does not exist"
+            "srcdirs",
+            "-target",
+            "c64",
+            "-own",
+            expect="directory 'src/c64' does not exist",
         )
 
     def test_no_dependencies_gives_an_empty_line(self):
@@ -392,21 +396,21 @@ class PathLibraries(Case):
         )
         self.program(self.path_dep("regex", lib))
         self.ok("install")
-        self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src", lib / "src/c64"])
+        self.assertEqual(self.srcdirs("-target", "c64"), [lib / "src/c64", lib / "src"])
         self.assertEqual(
-            self.srcdirs("--target", "cx16"), [lib / "src", lib / "src/cx16"]
+            self.srcdirs("--target", "cx16"), [lib / "src/cx16", lib / "src"]
         )
         self.assertEqual(
-            self.srcdirs("-target", "pet32"), [lib / "src", lib / "src/6502"]
+            self.srcdirs("-target", "pet32"), [lib / "src/6502", lib / "src"]
         )
         self.assertEqual(
             self.srcdirs("-target", "f256"),
-            [lib / "src", lib / "src/6502"],
+            [lib / "src/6502", lib / "src"],
             "65c02 falls back",
         )
         self.assertEqual(
             self.srcdirs("-target", "mine", "-as", "c64"),
-            [lib / "src", lib / "src/c64"],
+            [lib / "src/c64", lib / "src"],
         )
         # a library with nothing for the target is left out, and said
         result = self.ok("srcdirs", "-target", "coco2")
@@ -459,7 +463,7 @@ class PathLibraries(Case):
         )
         self.program(self.path_dep("gfx", lib))
         self.assertEqual(
-            self.srcdirs("-target", "cx16"), [lib / "src", lib / "src/cx16"]
+            self.srcdirs("-target", "cx16"), [lib / "src/cx16", lib / "src"]
         )
         self.assertEqual(self.srcdirs("-target", "llvm64"), [lib / "src"])
 
@@ -582,7 +586,7 @@ class Replaceable(Case):
         self.own()
         dirs = self.srcdirs("-target", "c64", "-own")
         self.assertEqual(
-            dirs, [self.prog / "src", self.prog / "src" / "c64", root / "src"]
+            dirs, [self.prog / "src" / "c64", self.prog / "src", root / "src"]
         )
         # another target of the same project keeps the library's own
         self.assertEqual(
@@ -620,7 +624,9 @@ class Replaceable(Case):
         self.own()
         err = self.ok("check").stderr
         self.assertIn("this project uses 1 library: uilib", err)
-        self.assertIn("src/c64/uilib_store.p8 replaces the module of 'uilib'\n", err)
+        self.assertIn(
+            "src/c64/uilib_store.p8 replaces the module of 'uilib' (for c64)\n", err
+        )
         self.assertIn("ready to build for: c64", err)
 
     def test_check_says_for_which_targets(self):
@@ -688,6 +694,89 @@ class Replaceable(Case):
             '[package]\nname = "uilib"\nreplaceable = "uilib_store"\n'
         )
         self.fails("check", cwd=root, expect="replaceable must be a list")
+
+
+class Variants(Case):
+    FILES = {
+        "src/store_c64.p8": "store_c64 {\n}\n",
+        "src/store_store.p8": "store_store {\n}\n",  # the usual one
+        "src/cx16/store_store.p8": "store_store {\n}\n",  # the CX16's own
+    }
+    TARGETS = '[targets]\ncx16 = ["src/cx16"]\n6502 = []\n'
+
+    def textstore(self, extra='variants = ["store_store"]\n', files=None):
+        return self.library("store", extra + self.TARGETS, files or dict(self.FILES))
+
+    def test_the_directory_of_the_target_comes_first(self):
+        root = self.textstore()
+        self.program(self.path_dep("store", root))
+        self.assertEqual(
+            self.srcdirs("-target", "cx16"), [root / "src/cx16", root / "src"]
+        )
+        self.assertEqual(self.srcdirs("-target", "c64"), [root / "src"])
+
+    def test_only_what_the_library_lists(self):
+        root = self.textstore(extra="")
+        self.program(self.path_dep("store", root))
+        result = self.fails(
+            "srcdirs", "-target", "cx16", expect="'store' does not list it in variants"
+        )
+        self.assertIn("the module 'store_store' is there twice", result.stderr)
+        self.assertEqual(self.srcdirs("-target", "c64"), [root / "src"])
+        # another module in the same directories is not let through by the list
+        shutil.rmtree(root)
+        files = dict(self.FILES, **{"src/cx16/store_c64.p8": "store_c64 {\n}\n"})
+        root = self.textstore(files=files)
+        self.fails(
+            "srcdirs", "-target", "cx16", expect="the module 'store_c64' is there twice"
+        )
+
+    def test_check_in_the_library_says_which_is_used(self):
+        root = self.textstore()
+        err = self.ok("check", cwd=root).stderr
+        self.assertIn(
+            "src/cx16/store_store.p8 is used, not src/store_store.p8 (for cx16)", err
+        )
+        self.assertIn("ready to build for: cx16", err)
+        shutil.rmtree(root)
+        root = self.textstore(extra="")
+        self.fails("check", cwd=root, expect="for cx16: the module 'store_store'")
+
+    def test_the_library_has_the_module_it_lists(self):
+        root = self.textstore(extra='variants = ["store_nothing"]\n')
+        self.fails("check", cwd=root, expect="there is no store_nothing.p8")
+        shutil.rmtree(root)
+        root = self.textstore(extra='variants = "store_store"\n')
+        self.fails("check", cwd=root, expect="variants must be a list")
+
+    def test_a_program_replaces_a_module_that_has_variants(self):
+        root = self.textstore(
+            extra='variants = ["store_store"]\nreplaceable = ["store_store"]\n'
+        )
+        (self.prog / "src").mkdir()
+        (self.prog / "src" / "store_store.p8").write_text("store_store {\n}\n")
+        (self.prog / "p8lib.toml").write_text(
+            "[targets]\ncx16 = []\nc64 = []\n"
+            f"[dependencies]\n{self.path_dep('store', root)}"
+        )
+        self.assertEqual(
+            self.srcdirs("-target", "cx16", "-own"),
+            [self.prog / "src", root / "src/cx16", root / "src"],
+        )
+        err = self.ok("check").stderr
+        self.assertIn("src/store_store.p8 replaces the module of 'store'\n", err)
+        self.assertNotIn("is used, not", err)
+
+    def test_two_libraries_still_cannot_have_the_same_module(self):
+        one = self.textstore()
+        other = self.library(
+            "other",
+            'variants = ["store_store"]\n',
+            {"src/other.p8": "other {\n}\n"},
+        )
+        (other / "src" / "store_store.p8").write_text("other_x {\n}\n")
+        self.program(self.path_dep("store", one) + self.path_dep("other", other))
+        self.fails("srcdirs", "-target", "c64", expect="a file of 'other' is named")
 
 
 class DevDependencies(Case):

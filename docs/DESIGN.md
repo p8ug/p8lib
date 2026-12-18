@@ -288,7 +288,9 @@ strings2 = "someone/prog8strings2"
   program's own manifest may use it.  It stands for every request for that
   name: a library that wants `strings2` from GitHub gets the program's
   directory.
-- `src/` is always included; `[targets]` lists what is added to it.  A
+- `src/` is always included; `[targets]` lists what is added to it, and
+  comes before it on the line (see "A module that differs for some
+  targets").  A
   library's sources are always in `src/`, which leaves the root of the
   repository to its Makefile, its tests and its examples.
 - `prog8` is the oldest version of the language the library is written
@@ -302,6 +304,9 @@ strings2 = "someone/prog8strings2"
   Without it, that is the README in the library's root.
 - `replaceable` lists the library's modules that a program may have its
   own of; see "Modules a program may replace".
+- `variants` lists the modules that the library has in more than one of a
+  target's directories on purpose; see "A module that differs for some
+  targets".
 
 ### Dependencies of libraries
 
@@ -445,6 +450,42 @@ one.
 
 `p8lib.lock` has one entry per library, the libraries of libraries
 included: the name, the URL, what the manifest asked for and the commit.
+
+## A module that differs for some targets
+
+A library has a module that is one thing on eight machines and another on
+the ninth: `uilib_editstore.p8` imports the gap buffer everywhere and the
+page store on the CX16.  `%import` cannot depend on the target, so it is
+two files of one name, and `srcdirs` refuses a name that is twice on the
+line.  Without help from `p8lib` the library has the file in nine target
+directories, or a `common` directory that eight targets list.
+
+Two things make the plain layout work, the usual file in `src/` and the
+other in the target's directory:
+
+- **The order of a library's directories is the target's first and `src/`
+  last**, so that the more particular directory decides.  With several
+  directories for a target it is the first in the list that has the
+  module.  The order changes nothing for a library without such a module:
+  it matters only for a name that is there twice.
+- **The library lists the module in `variants`.**  Only a listed module
+  may be in two directories of one library for a target.  Every other
+  module that is there twice is refused as before, so a file left in a
+  target's directory by mistake does not win unseen.
+
+Not chosen: a rule with no list, that a target's directory always wins
+over `src/`.  It is the replacement nobody asked for.  And not
+`replaceable` for this as well: that says that a program may have its own
+of the module, which a library with a module of its own per target has
+not said.  A module can be in both lists; the order is then the program's,
+the library's for the target, the library's usual one.
+
+`p8lib check` in the library looks at every key of its `[targets]` and
+says which file is used (`src/cx16/uilib_editstore.p8 is used, not
+src/uilib_editstore.p8 (for cx16)`).  It does not say so for the libraries
+a program uses: that is their own matter.  The project's own directories
+follow the same rule, with the list in its `[package]`; a program without
+`[package]` has each module once.
 
 ## Modules a program may replace
 

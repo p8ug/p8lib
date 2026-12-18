@@ -281,7 +281,7 @@ prog8c -target c64 -srcdirs "$dirs:demo" demo/main.p8
 ### Targets
 
 `src/` is always given to the compiler.  `[targets]` lists the directories
-that are added for a target.  For a target, `p8lib` tries these keys in
+that are added for a target, which come before `src/`.  For a target, `p8lib` tries these keys in
 order and takes the first that is there:
 
 1. the target's name (`coco2ram`),
@@ -327,6 +327,33 @@ imported last.  `p8lib` refuses a program whose libraries list the same
 name, and `p8lib list` shows what each library merges.  `p8lib check`
 refuses a merge into a block that is not listed, and a subroutine in it
 that is not listed.
+
+### A module that differs for some targets
+
+`p8lib` gives the compiler a target's directories first and `src/` last,
+and the compiler takes a module from the first directory that has it.  A
+library with a module that is different on some machines keeps the usual
+one in `src/`, the other in the directory of those targets, and lists the
+module:
+
+```toml
+[package]
+name = "uilib"
+variants = ["uilib_editstore"]
+
+[targets]
+cx16 = ["src/cx16"]             # src/cx16/uilib_editstore.p8 is used here
+c64  = ["src/c64"]              # src/uilib_editstore.p8 everywhere else
+```
+
+With several directories for a target, the first in the list that has the
+module decides.  A module that is not listed may be there only once for a
+target, so a file left in the wrong directory is still refused.  `p8lib
+check` in the library says which is used:
+
+```
+p8lib: src/cx16/uilib_editstore.p8 is used, not src/uilib_editstore.p8 (for cx16)
+```
 
 ### Modules a program may replace
 
