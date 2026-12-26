@@ -43,6 +43,7 @@ PARENT = {
     "coco3": "coco",
     "dragon64": "dragon32",
     "dragon32": "dragon",
+    "plus4ram": "plus4",
     "trs80m4": "trs80",
     "vic20plus3": "vic20",
     "vic20plus8": "vic20",
